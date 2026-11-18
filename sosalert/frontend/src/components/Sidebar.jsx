@@ -94,7 +94,9 @@ export default function Sidebar({ openAlertCount = 0 }) {
         <NavLink to="/stores" style={({ isActive }) => navStyle(isActive)}>
           {NAV_ICONS.stores}Cửa hàng
         </NavLink>
-        <NavLink to="/cameras" style={({ isActive }) => navStyle(isActive)}>
+        {/* Chưa có trang danh sách camera riêng (route chỉ có /cameras/:id) —
+            trỏ về /stores, nơi thật sự dẫn vào từng camera qua chi tiết cửa hàng. */}
+        <NavLink to="/stores" style={({ isActive }) => navStyle(isActive)}>
           {NAV_ICONS.camera}Camera
         </NavLink>
         <ComingSoonLink icon={NAV_ICONS.alerts} label="Cảnh báo" badge={openAlertCount} />

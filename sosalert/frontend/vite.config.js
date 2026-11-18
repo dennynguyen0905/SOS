@@ -22,5 +22,13 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 5273,
     allowedHosts: ['sos.dtree.dev'],
+    // `vite preview` KHÔNG tự áp dụng `server.proxy` ở trên — bản build tĩnh
+    // chạy qua panel quản trị (management/lib/hosting.js spawn `vite preview`)
+    // nên phải khai báo proxy riêng ở đây, không chỉ ở `server`.
+    proxy: {
+      '/api': { target: `http://${SERVER_HOST}:${BACKEND_PORT}`, changeOrigin: true },
+      '/ws': { target: `ws://${SERVER_HOST}:${BACKEND_PORT}`, ws: true },
+      '/snapshots': { target: `http://${SERVER_HOST}:${BACKEND_PORT}`, changeOrigin: true },
+    },
   },
 })
