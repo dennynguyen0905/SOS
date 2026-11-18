@@ -1,0 +1,21 @@
+# ==============================================================================
+# BẢN THAM CHIẾU — file thật nằm ở %USERPROFILE%\.cloudflared\config.yml và được
+# Windows service `cloudflared` đọc. Sửa file thật rồi restart service:
+#     net stop cloudflared && net start cloudflared      (cần quyền admin)
+# Bảng điều khiển C:\Denny\hosting-dtree\management (localhost:7700) chỉ bật/tắt
+# service, không sửa file này.
+#
+# Ingress chỉ cần MỘT cổng: `vite preview` (:5273, xem frontend/vite.config.js →
+# preview.proxy) tự proxy /api, /ws, /snapshots sang backend :8000.
+#
+# Đã áp dụng từ 18/11/2026 (bản trước khi đổi: ../backups/cloudflared-config-before-cutover-*.yml).
+# ==============================================================================
+
+tunnel: <tunnel-id>
+credentials-file: C:\Users\<user>\.cloudflared\<tunnel-id>.json
+metrics: 127.0.0.1:20241
+
+ingress:
+  - hostname: sos.dtree.dev
+    service: http://localhost:5273
+  - service: http_status:404

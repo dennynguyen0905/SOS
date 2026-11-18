@@ -5,7 +5,6 @@ WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1
 
-# Install system dependencies
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ffmpeg \
     libgl1 \
@@ -17,27 +16,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Upgrade packaging tools
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel
 
-# Step 1: Pre-install numpy and torch/torchvision.
-# YOLOX setup.py requires torch to be importable at build time.
+# YOLOX setup.py cần torch import được lúc build.
 RUN pip install --no-cache-dir "numpy>=1.24.0,<2.0.0" torch torchvision
-
-# Step 2: Install YOLOX with --no-build-isolation and --no-deps
-# --no-deps prevents trying to install legacy pinned onnxruntime==1.8.0
 RUN pip install --no-cache-dir --no-build-isolation --no-deps "yolox>=0.3.0"
 
-# Step 3: Install remaining dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy application source code and pretrained weights
 COPY . .
 
-# Ensure data directories exist
+# Model nặng (yolox_*.pth, models/weapon, models/audio) mount từ ngoài vào,
+# xem docker-compose.yml — không copy vào image.
 RUN mkdir -p /app/snapshots /app/hls_output
 
-EXPOSE 8001
+EXPOSE 8000
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001"]
+# Migration (alembic upgrade head) KHÔNG tự chạy ở đây — chạy tay, có backup
+# trước, theo README.md. Tự chạy trong CMD rủi ro sửa schema DB
+# thật ngoài ý muốn mỗi lần container khởi động lại.
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

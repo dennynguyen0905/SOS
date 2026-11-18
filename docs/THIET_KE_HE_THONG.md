@@ -1,3 +1,5 @@
+> **Tài liệu thiết kế gốc (trước 18/11/2026)** — mô tả kiến trúc 2 service `SOS-Camera` + `SOS-Monitor` + Redis, nay đã gộp thành một app (xem `README.md` ở gốc repo). Phần mô tả tính năng, thang điểm, nghiệp vụ vẫn dùng tham khảo được; phần kiến trúc/cổng/thư mục đã lỗi thời.
+
 # 🚨 TÀI LIỆU THIẾT KẾ HỆ THỐNG & MÔ TẢ TÍNH NĂNG SOSALERT
 ## Hệ Thống Phát Hiện & Cảnh Báo Hành Vi Cướp Ngân Hàng (Bank Robbery Detection System)
 

@@ -1,148 +1,196 @@
-# 🚨 SOSAlert - Bank Robbery Detection System
+# SOSAlert — Trung tâm giám sát & báo động cướp
 
-Hệ thống phát hiện và cảnh báo hành vi cướp ngân hàng theo kiến trúc microservice.
+Một ứng dụng duy nhất: **một backend FastAPI (cổng 8000)** chạy API, WebSocket
+và AI cho 2–4 camera trong cùng tiến trình; **một frontend React (cổng 5273)**.
+Camera chỉ là một màn hình bên trong app (`/cameras/:id`), không còn là
+service riêng.
 
-## Kiến trúc hệ thống
+Đang hosting tại **https://sos.dtree.dev** (Cloudflare Tunnel → `vite preview`
+:5273 → proxy `/api`, `/ws`, `/snapshots` sang :8000).
 
-```
-┌─────────────────────────────────────────────────────────────────────┐
-│                        SOSAlert System                               │
-│                                                                      │
-│  ┌──────────────────────────┐    ┌───────────────────────────────┐  │
-│  │   SOS-Camera (Edge)      │    │   SOS-Monitor (Command Center) │  │
-│  │  ┌────────────────────┐  │    │  ┌─────────────────────────┐  │  │
-│  │  │ FastAPI Backend    │  │    │  │ FastAPI Backend          │  │  │
-│  │  │ - RTSP Consumer   │  │    │  │ - Webhook API            │  │  │
-│  │  │ - YOLOv8 AI       │  │    │  │ - Dashboard API          │  │  │
-│  │  │ - Score Engine    │──┼────┼─▶│ - Camera Management      │  │  │
-│  │  │ - Alert Manager   │  │    │  │ - User Auth (JWT)        │  │  │
-│  │  │ - Stream Token    │  │    │  └─────────────────────────┘  │  │
-│  │  └────────────────────┘  │    │  ┌─────────────────────────┐  │  │
-│  │  ┌────────────────────┐  │    │  │ Vue.js Frontend          │  │  │
-│  │  │ Vue.js Frontend    │  │    │  │ - Dashboard              │  │  │
-│  │  │ - Live Stream      │  │    │  │ - MapLibre GL Map        │  │  │
-│  │  │ - AI Overlay       │  │    │  │ - Alert Modal            │  │  │
-│  │  │ - Score Display    │  │    │  │ - User Management        │  │  │
-│  │  └────────────────────┘  │    │  └─────────────────────────┘  │  │
-│  └──────────────────────────┘    └───────────────────────────────┘  │
-│                                                                      │
-│  RTSP Camera: rtsp://localhost:8554/stream                           │
-└─────────────────────────────────────────────────────────────────────┘
-```
+> Lịch sử: trước 18/11/2026 hệ thống tách thành `SOS-Camera` (:8001) và
+> `SOS-Monitor` (:8002) + Redis. Hai thư mục đó đã bị xoá; xem lại trong git
+> (commit `1bda906` và trước đó) nếu cần.
 
 ## Cấu trúc thư mục
 
 ```
-SOSAlert/
-├── SOS-Camera/              # Edge Camera Service
-│   ├── backend/             # FastAPI backend
-│   │   ├── main.py
-│   │   ├── config.py
-│   │   ├── ai_engine.py     # YOLOv8 + Audio analysis
-│   │   ├── score_engine.py  # Behavior scoring
-│   │   ├── alert_manager.py # Alert & webhook caller
-│   │   ├── stream_manager.py# RTSP stream handler
-│   │   └── requirements.txt
-│   ├── frontend/            # Vue.js frontend
-│   │   ├── src/
-│   │   └── ...
-│   └── docker-compose.yml
-├── SOS-Monitor/             # Command Center Service
-│   ├── backend/             # FastAPI backend
-│   │   ├── main.py
-│   │   ├── models.py
-│   │   ├── auth.py          # JWT auth + RBAC
-│   │   ├── webhook.py       # Webhook receiver
-│   │   └── requirements.txt
-│   ├── frontend/            # Vue.js frontend
-│   │   ├── src/
-│   │   └── ...
-│   └── docker-compose.yml
-└── README.md
+C:\Denny\hosting-dtree\
+├── management\                 # Bảng điều khiển hosting (localhost:7700) — bật/tắt tunnel + preview
+└── sosalert-master\
+    ├── newVersionRequirements\ # Tài liệu yêu cầu/kiến trúc bản gộp (ngoài git)
+    ├── backups\                # Bản sao lưu DB + config tunnel (ngoài git)
+    ├── video\                  # Video mẫu (ngoài git)
+    └── sosalert-master\        # ← REPO NÀY
+        ├── backend\            # FastAPI :8000
+        │   ├── main.py         #   khởi tạo app, mount /snapshots, gắn router
+        │   ├── config.py       #   cấu hình (đọc biến môi trường / backend\.env)
+        │   ├── models.py       #   SQLAlchemy models
+        │   ├── auth.py         #   JWT + phân quyền
+        │   ├── api\            #   auth, users, stores, cameras, alerts, dashboard,
+        │   │                   #   webhook, stream (snapshot/HLS/panic), ws
+        │   ├── services\       #   camera_supervisor, alert_service, background, ws_manager
+        │   ├── vision\         #   AI: model_registry, camera_worker, weapon_detector, hls_writer
+        │   ├── migrations\     #   Alembic (0001 baseline, 0002 stores/lifecycle/severity)
+        │   ├── tests\          #   smoke_api.py (51 phép thử API)
+        │   ├── models\         #   weights AI: weapon\, pose\, audio\, pose_landmarker_lite.task  (ngoài git)
+        │   ├── venv\           #   Python 3.11 + torch/mediapipe/...                              (ngoài git)
+        │   ├── snapshots\      #   ảnh bằng chứng, phục vụ ở /snapshots/<file>                     (ngoài git)
+        │   └── yolox_s.pth, yolox_nano.pth                                                          (ngoài git)
+        ├── frontend\           # React + Vite :5273
+        │   └── src\
+        │       ├── pages\      #   Login, Overview (/), Stores (/stores), StoreDetail (/stores/:id),
+        │       │               #   Camera (/cameras/:id)
+        │       ├── components\ #   Sidebar, CameraTile, StoreMap, Charts, AlertRow, StatusBadge, Common
+        │       ├── layout\  auth\  styles\tokens.css
+        │       └── api.js      #   client API trung tâm
+        ├── hosting\            # Bản tham chiếu cấu hình Cloudflare Tunnel
+        ├── docs\               # THIET_KE_HE_THONG.md (thiết kế gốc, kiến trúc 2 service cũ)
+        ├── logs\               # backend.log, frontend.log khi chạy hosting                       (ngoài git)
+        ├── docker-compose.yml  # Postgres + backend + frontend (nginx)
+        ├── start.sh / stop.sh  # chạy dev không Docker
+        └── .env.example
 ```
 
-## Cài đặt & Chạy
+## Chạy trên máy này (đang dùng cho hosting)
 
-### 🐳 Chạy với Docker (Khuyến nghị - Nhanh nhất & Tự động hoá toàn bộ)
+Ba tiến trình luôn chạy; Postgres nằm trong Docker container `sos-postgres` (:5432).
 
-Hệ thống đã được đóng gói hoàn chỉnh bằng Docker & Docker Compose:
-- **Tự động cấu hình:** PostgreSQL 16, Redis 7, RTSP Streaming (MediaMTX), 2 backend FastAPI, 2 frontend Nginx.
-- **Không cần cài đặt thủ công:** Python, OpenCV, FFmpeg, Node.js trên máy host.
+| Thành phần | Cổng | Lệnh (chạy trong thư mục) |
+|---|---|---|
+| Backend | 8000 | `backend\`: `venv\Scripts\python.exe -m uvicorn main:app --host 0.0.0.0 --port 8000` |
+| Frontend (bản build) | 5273 | `frontend\`: `npx vite preview` (đọc `dist\`, proxy API sang :8000) |
+| Bảng điều khiển hosting | 7700 | `C:\Denny\hosting-dtree\management\`: `start.bat` |
 
-#### 1. Khởi động toàn bộ hệ thống bằng script:
+Bảng điều khiển `http://localhost:7700` bật/tắt Windows service `cloudflared`
+và tiến trình `vite preview` (đường dẫn khai báo ở
+`management\lib\config.js` → `PROJECT_ROOT`). Backend và Postgres không bị
+bảng điều khiển đụng tới.
+
+### Cập nhật giao diện lên sos.dtree.dev
+
+`vite build` xoá `dist\` trước khi build, nên build thẳng vào `dist\` lúc
+đang hosting sẽ làm site lỗi vài giây. Build ra thư mục tạm rồi đổi tên:
+
 ```bash
-# Khởi động (tự động nhận diện IP LAN của máy, fallback về localhost nếu offline):
-./docker-start.sh
-
-# Hoặc chỉ định chạy riêng với localhost:
-SERVER_HOST=localhost ./docker-start.sh
-
-# Hoặc ghi đè IP cụ thể theo ý muốn:
-SERVER_HOST=192.168.1.50 ./docker-start.sh
+cd frontend
+npx vite build --outDir dist-new --emptyOutDir
+rm -rf dist-old && mv dist dist-old && mv dist-new dist
 ```
 
-#### 2. Hoặc sử dụng trực tiếp lệnh `docker compose`:
+Không cần khởi động lại `vite preview`. Tên file asset có hash + build id
+(xem `vite.config.js`) nên trình duyệt và Cloudflare luôn tải bản mới;
+`index.html` luôn `no-cache`.
+
+### Cập nhật backend
+
+Khởi động lại tiến trình uvicorn ở cổng 8000. Thay đổi cấu trúc DB phải đi qua
+Alembic (xem dưới), sao lưu trước:
+
 ```bash
-# Khởi chạy ngầm & build các container
+docker exec sos-postgres pg_dump -U postgres -d sosalert > ../backups/sosalert-<ngày>.sql
+```
+
+## Chạy bằng Docker
+
+```bash
+cp .env.example .env   # rồi sinh JWT_SECRET / STREAM_TOKEN_SECRET / STREAM_VIEW_KEY thật
 docker compose up -d --build
-
-# Xem logs thời gian thực
-docker compose logs -f
-
-# Dừng hệ thống
-docker compose down
-# hoặc dùng script:
-./docker-stop.sh
 ```
 
-#### 3. Chạy độc lập từng phân hệ (Kiến trúc Microservice phân tán):
-- **Chạy riêng SOS-Camera tại thiết bị Edge:**
-  ```bash
-  cd SOS-Camera && docker compose up -d --build
-  ```
-- **Chạy riêng SOS-Monitor tại Trung tâm giám sát:**
-  ```bash
-  cd SOS-Monitor && docker compose up -d --build
-  ```
+Backend :8000, frontend (nginx, build tĩnh) :5273, Postgres :5432. Không có
+Redis. Model nặng mount từ `./backend/models`, không build vào image.
 
----
+## Chạy dev (không Docker)
 
-### 💻 Chạy thủ công trên máy chủ (Không dùng Docker)
-
-#### SOS-Camera (Cổng 8001 backend, 5173 frontend)
 ```bash
-cd SOS-Camera/backend
-pip install -r requirements.txt
-python main.py
-
-cd SOS-Camera/frontend
-npm install && npm run dev
+./start.sh     # backend :8000 + vite dev :5273, Ctrl+C để dừng
+./stop.sh
 ```
 
-#### SOS-Monitor (Cổng 8002 backend, 5174 frontend)
-```bash
-cd SOS-Monitor/backend
-pip install -r requirements.txt
-python main.py
+`start.sh` tự dùng `backend/venv` nếu có. Tài khoản mặc định
+`admin / Admin@SOS2024!` (bị buộc đổi mật khẩu lần đầu).
 
-cd SOS-Monitor/frontend
-npm install && npm run dev
+## Database & migration
+
+Alembic quản lý cấu trúc DB, không dùng `create_all`. DB thật `sosalert` đang ở
+revision **0002 (head)**.
+
+```bash
+cd backend
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/sosalert" ./venv/Scripts/python.exe -m alembic current
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/sosalert" ./venv/Scripts/python.exe -m alembic upgrade head
+```
+
+- Migration dùng **psycopg2** (`postgresql://` hoặc `postgresql+psycopg2://`);
+  app dùng `postgresql+asyncpg://`.
+- `alembic.ini` phải **thuần ASCII**: Alembic đọc bằng bảng mã hệ thống
+  (cp1252 trên Windows), có tiếng Việt là crash.
+
+## AI / model
+
+Cần các file trong `backend\models\` (không có trong git):
+
+| File | Dùng cho |
+|---|---|
+| `weapon\best_Detector.pt` | phát hiện vũ khí |
+| `pose\best_coco_AP_epoch_66.pth` | pose (YOLOX) |
+| `pose_landmarker_lite.task` | MediaPipe PoseLandmarker |
+| `audio\` | phân loại âm thanh |
+| `..\yolox_s.pth` | phát hiện người |
+
+Tải lại MediaPipe nếu thiếu:
+
+```bash
+curl -L -o backend/models/pose_landmarker_lite.task \
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+```
+
+Thiếu model nào thì phần AI tương ứng tự tắt và ghi log, API vẫn chạy
+(`services/camera_supervisor.py::_load_vision`). Camera chỉ chạy AI khi có
+`rtsp_url`; không có camera nào cấu hình thì backend chạy chế độ chỉ API.
+`ENABLE_VISION=false` để tắt hẳn AI khi làm giao diện.
+
+## Kiểm thử API
+
+```bash
+PYTHONIOENCODING=utf-8 python backend/tests/smoke_api.py http://127.0.0.1:8000
+```
+
+**Chỉ chạy trên DB nháp** (script tạo cảnh báo và xoay webhook key của camera
+đầu tiên):
+
+```bash
+docker exec sos-postgres psql -U postgres -c "CREATE DATABASE sosalert_migtest;"
+docker exec -i sos-postgres psql -U postgres -d sosalert_migtest < ../backups/<ban-sao-luu>.sql
 ```
 
 ## Thang điểm hành vi
 
-| Hành vi | Điểm | Loại |
-|---------|------|------|
-| Cầm vũ khí (súng/dao) | 10 | Hình ảnh |
-| Đeo balo + bịt mặt | 3 | Hình ảnh |
-| Hành vi giơ tay | 2 | Hình ảnh |
-| Hành vi sợ hãi (cúi rạp) | 2 | Hình ảnh |
-| Hành vi đe dọa/ẩu đả | 3 | Hình ảnh |
-| Tiếng súng nổ | 3 | Âm thanh |
-| Kính vỡ | 2 | Âm thanh |
-| Tiếng la hét lớn | 1 | Âm thanh |
+Nguồn chuẩn: `backend/config.py` → `BEHAVIOR_SCORES`.
 
-**Ngưỡng cảnh báo:**
-- ≥ 5 điểm → ⚠️ Cảnh báo chú ý
-- ≥ 10 điểm → 🚨 Báo động cướp
-- Vũ khí → 🚨 Báo động cướp tức thì (10 điểm)
+| Hành vi | Mã | Loại | Điểm |
+|---|---|---|---|
+| Nút báo động vật lý | `physical_button` | hệ thống | 100 · báo động ngay |
+| Vũ khí (súng/dao) | `weapon` | hình ảnh | 10 · báo động ngay |
+| Giơ tay | `hands_up` | hình ảnh | 3 |
+| Đe dọa / ẩu đả | `threat_fight` | hình ảnh | 3 |
+| Đeo balo + bịt mặt | `mask_backpack` | hình ảnh | 2 |
+| Sợ hãi / cúi rạp | `fear_crouch` | hình ảnh | 2 |
+| Tiếng súng | `gunshot` | âm thanh | 3 |
+| Kính vỡ | `glass_break` | âm thanh | 1 |
+| La hét | `screaming` | âm thanh | 1 |
+
+Ngưỡng (đổi được qua biến môi trường): ≥ 8 điểm (`THRESHOLD_ATTENTION`) → cảnh
+báo chú ý; ≥ 10 điểm (`THRESHOLD_ROBBERY`) → báo động cướp. `weapon`, `gunshot`,
+`physical_button` đẩy sự việc lên mức nguy cấp ngay (`CRITICAL_BEHAVIORS`).
+
+## Những điểm dễ vướng
+
+- Ảnh bằng chứng lưu **đường dẫn tương đối** `/snapshots/<file>` (bản cũ lưu URL
+  tuyệt đối kèm `:8002`, migration 0002 đã chuyển).
+- Không seed camera mẫu, không ghi cứng webhook key trong mã nguồn.
+- Cờ trong `config.py`: `ENABLE_VISION`, `WS_REQUIRE_AUTH`, `DEBUG_TOOLS` (mặc định tắt
+  công cụ debug; bật thì vẫn cần JWT).
+- `config.py` đọc `.env` **theo thư mục đang chạy** (tức `backend\.env` khi chạy
+  uvicorn trong `backend\`), không phải `.env` ở gốc repo.

@@ -1,23 +1,14 @@
 #!/bin/bash
-# Script để tắt toàn bộ service (Frontend, Backend, và các tiến trình con) của SOSAlert
+# Dừng bản gộp SOSAlert (backend 8000 + frontend 5273).
 
 GREEN='\033[0;32m'
 RED='\033[0;31m'
 NC='\033[0m'
 
-echo -e "${RED}Đang dừng toàn bộ hệ thống SOSAlert...${NC}"
+echo -e "${RED}Đang dừng SOSAlert (bản gộp)...${NC}"
 
-# Kill start.sh process
-pkill -f "start\.sh" 2>/dev/null || true
+pkill -f "sosalert-master/start[.]sh" 2>/dev/null || true
+pkill -9 -f "uvicorn main:app.*--port 8000" 2>/dev/null
+pkill -9 -f "vite.*--port 5273" 2>/dev/null
 
-# Force kill Python backend processes
-pkill -9 -f "SOS-Camera/backend.*python" 2>/dev/null
-pkill -9 -f "SOS-Monitor/backend.*python" 2>/dev/null
-
-# Force kill Frontend (Vite/Node) processes
-pkill -9 -f "vite" 2>/dev/null
-
-# Force kill any lingering FFmpeg RTSP streams started by the camera AI
-# pkill -9 -f "ffmpeg.*rtsp" 2>/dev/null
-
-echo -e "${GREEN}Đã tắt tất cả các service thành công!${NC}"
+echo -e "${GREEN}Đã tắt SOSAlert.${NC}"
