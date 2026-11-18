@@ -1,0 +1,71 @@
+services:
+  # ── Redis Cache & State Store ───────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sos-camera-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - camera_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - camera-network
+
+  # ── SOS-Camera Backend (Edge AI & Stream Service) ─────────────────────────
+  sos-camera-backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sos-camera-backend
+    restart: unless-stopped
+    environment:
+      SERVER_HOST: ${SERVER_HOST:-localhost}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RTSP_URL: ${RTSP_URL:-rtsp://localhost:8554/cam1}
+      MONITOR_WEBHOOK_URL: ${MONITOR_WEBHOOK_URL:-http://localhost:8002/api/webhook/alert}
+      MONITOR_WEBHOOK_KEY: ${MONITOR_WEBHOOK_KEY:-whk_eebeb703af83f504ed43bd52a57bc3b6875f}
+      YOLOX_DEVICE: ${YOLOX_DEVICE:-cpu}
+      STREAM_TOKEN_SECRET: ${STREAM_TOKEN_SECRET:-sos-camera-secret-key-2024}
+      STREAM_VIEW_KEY: ${STREAM_VIEW_KEY:-sos-cam-view-2024}
+      PORT: 8001
+      HOST: "0.0.0.0"
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./backend/snapshots:/app/snapshots
+      - ./backend/hls_output:/app/hls_output
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - camera-network
+
+  # ── SOS-Camera Frontend (Edge UI) ─────────────────────────────────────────
+  sos-camera-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SERVER_HOST: ${VITE_SERVER_HOST:-}
+    container_name: sos-camera-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      - sos-camera-backend
+    networks:
+      - camera-network
+
+networks:
+  camera-network:
+    driver: bridge
+
+volumes:
+  camera_redis_data:

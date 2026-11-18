@@ -1,0 +1,160 @@
+services:
+  # ── 1. PostgreSQL Database (SOS-Monitor) ────────────────────────────────────
+  postgres:
+    image: postgres:16-alpine
+    container_name: sos-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-sosalert}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-sosalert}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sos-network
+
+  # ── 2. Redis Cache & State Store (SOS-Camera) ───────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: sos-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sos-network
+
+  # ── 3. RTSP Streaming Server (MediaMTX) ──────────────────────────────────────
+  mediamtx:
+    image: bluenviron/mediamtx:latest
+    container_name: sos-mediamtx
+    restart: unless-stopped
+    ports:
+      - "8554:8554"   # RTSP
+      - "1935:1935"   # RTMP
+      - "8888:8888"   # HLS
+      - "8889:8889"   # WebRTC
+    networks:
+      - sos-network
+
+  # ── 4. SOS-Monitor Backend (Command Center API) ─────────────────────────────
+  sos-monitor-backend:
+    build:
+      context: ./SOS-Monitor/backend
+      dockerfile: Dockerfile
+    container_name: sos-monitor-backend
+    restart: unless-stopped
+    environment:
+      SERVER_HOST: ${SERVER_HOST:-localhost}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-sosalert}
+      JWT_SECRET: ${JWT_SECRET:-sos-monitor-jwt-secret-2024-super-secure}
+      WEBHOOK_API_KEY: ${WEBHOOK_API_KEY:-whk_eebeb703af83f504ed43bd52a57bc3b6875f}
+      PORT: 8002
+      HOST: "0.0.0.0"
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./SOS-Monitor/backend/snapshots:/app/snapshots
+      - ./SOS-Monitor/backend/main.py:/app/main.py
+      - ./SOS-Monitor/backend/config.py:/app/config.py
+      - ./SOS-Monitor/backend/database.py:/app/database.py
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - sos-network
+
+  # ── 5. SOS-Monitor Frontend (Command Center UI) ──────────────────────────────
+  sos-monitor-frontend:
+    build:
+      context: ./SOS-Monitor/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SERVER_HOST: ${VITE_SERVER_HOST:-}
+    container_name: sos-monitor-frontend
+    restart: unless-stopped
+    ports:
+      - "5174:5174"
+    depends_on:
+      - sos-monitor-backend
+    networks:
+      - sos-network
+
+  # ── 6. SOS-Camera Backend (Edge AI & Stream Service) ─────────────────────────
+  sos-camera-backend:
+    build:
+      context: ./SOS-Camera/backend
+      dockerfile: Dockerfile
+    container_name: sos-camera-backend
+    restart: unless-stopped
+    environment:
+      SERVER_HOST: ${SERVER_HOST:-localhost}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      RTSP_URL: ${RTSP_URL:-rtsp://mediamtx:8554/cam1}
+      MONITOR_WEBHOOK_URL: http://sos-monitor-backend:8002/api/webhook/alert
+      MONITOR_WEBHOOK_KEY: ${WEBHOOK_API_KEY:-whk_eebeb703af83f504ed43bd52a57bc3b6875f}
+      YOLOX_DEVICE: ${YOLOX_DEVICE:-cpu}
+      STREAM_TOKEN_SECRET: ${STREAM_TOKEN_SECRET:-sos-camera-secret-key-2024}
+      STREAM_VIEW_KEY: ${STREAM_VIEW_KEY:-sos-cam-view-2024}
+      PORT: 8001
+      HOST: "0.0.0.0"
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./SOS-Camera/backend/snapshots:/app/snapshots
+      - ./SOS-Camera/backend/hls_output:/app/hls_output
+      - ./SOS-Camera/backend/models:/app/models
+      - ./SOS-Camera/backend/videos:/app/videos
+      - ./SOS-Camera/backend/main.py:/app/main.py
+      - ./SOS-Camera/backend/stream_manager.py:/app/stream_manager.py
+      - ./SOS-Camera/backend/hls_manager.py:/app/hls_manager.py
+      - ./SOS-Camera/backend/config.py:/app/config.py
+      - ./SOS-Camera/backend/weapon_detector.py:/app/weapon_detector.py
+      - ./SOS-Camera/backend/ai_engine.py:/app/ai_engine.py
+      - ./SOS-Camera/backend/alert_manager.py:/app/alert_manager.py
+    depends_on:
+      redis:
+        condition: service_healthy
+      sos-monitor-backend:
+        condition: service_started
+    networks:
+      - sos-network
+
+  # ── 7. SOS-Camera Frontend (Edge UI) ─────────────────────────────────────────
+  sos-camera-frontend:
+    build:
+      context: ./SOS-Camera/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_SERVER_HOST: ${VITE_SERVER_HOST:-}
+    container_name: sos-camera-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    depends_on:
+      - sos-camera-backend
+    networks:
+      - sos-network
+
+networks:
+  sos-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:

@@ -1,0 +1,54 @@
+# Python & Virtual Env
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Node.js
+node_modules/
+dist/
+dist-ssr/
+
+# Model AI weights
+*.pth
+*.pt
+*.onnx
+*.engine
+*.weights
+SOS-Camera/backend/models/
+sosalert/backend/models/
+
+# Video mẫu / ghi hình thử
+*.mp4
+*.avi
+*.mkv
+videos/
+
+# Logs & Nohup
+logs/
+*.log
+nohup.out
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Environment
+.env
+.env.local
+
+# Temp media outputs
+hls_output/
+snapshots/
+**/hls_output/
+**/snapshots/
+
+# DB cục bộ / backup
+*.sqlite3
+*.db
+backups/
+# Model AI weights
+*.safetensors
+*.bin
