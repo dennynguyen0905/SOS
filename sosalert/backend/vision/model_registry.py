@@ -6,9 +6,12 @@ model nặng (YOLOX, weapon model, audio tagger) chỉ load ở đây một lầ
 nhất; mỗi `CameraWorker` chỉ giữ trạng thái riêng của luồng (frame, điểm,
 lịch sử vũ khí, phiên cảnh báo).
 
-MediaPipe Pose KHÔNG nằm ở đây — nó nhẹ (bundled trong package, không cần
-download) và `Pose.process()` giữ trạng thái nội bộ giữa các lần gọi, nên mỗi
-`CameraWorker` tự tạo instance riêng (xem camera_worker.py).
+MediaPipe Pose NẰM ở đây (dùng chung), không phải mỗi camera một instance như
+lúc đầu định làm: bản mediapipe cài trong venv (0.10.35) đã bỏ API
+`solutions.pose` cũ, chỉ còn Tasks API (`PoseLandmarker`) — chạy ở
+`running_mode=IMAGE` (giống `static_image_mode=True` cũ) thì không giữ state
+giữa các lần `detect()`, nên an toàn để nhiều camera dùng chung một instance
+qua `infer_lock`, giống YOLOX/weapon detector.
 
 Mọi suy luận (forward pass) qua model dùng chung đi qua `infer_lock` — PyTorch
 và ONNX Runtime không đảm bảo an toàn khi nhiều luồng gọi đồng thời vào cùng
@@ -81,6 +84,9 @@ class ModelRegistry:
         self.weapon_detector = None
         self.use_coco_weapons = True
 
+        # MediaPipe Pose (Tasks API) — None nếu thiếu file .task hoặc load lỗi
+        self.pose_landmarker = None
+
         # Audio: AST (ưu tiên) hoặc PANNs (fallback)
         self._audio_ast_model = None
         self._audio_ast_extractor = None
@@ -108,6 +114,7 @@ class ModelRegistry:
         )
 
         await self._init_weapon_detector(loop)
+        await self._init_pose_landmarker(loop)
         await self._init_audio_tagger(loop)
 
     def _load_yolox(self):
@@ -191,6 +198,50 @@ class ModelRegistry:
                 "Fallback → class COCO (knife/scissors/bat)" if self.use_coco_weapons
                 else "Phát hiện vũ khí qua object detection bị TẮT",
             )
+
+    async def _init_pose_landmarker(self, loop):
+        """
+        Nạp MediaPipe PoseLandmarker (Tasks API) từ file `.task` cục bộ.
+
+        Không tự auto-download như `solutions.pose` cũ — thiếu file thì tắt
+        hẳn pose heuristics (hands_up/fear_crouch/threat_fight/tư thế cầm vũ
+        khí qua skeleton), giống cách weapon detector/AST tự tắt khi thiếu.
+        """
+        rel_path = getattr(self.config, "pose_task_model_path", "models/pose_landmarker_lite.task")
+        path = rel_path
+        if not os.path.isabs(path):
+            path = os.path.join(os.path.dirname(os.path.dirname(__file__)), rel_path)
+
+        if not os.path.exists(path):
+            logger.warning(
+                "⚠️  Không tìm thấy model pose '%s' — tắt pose heuristics "
+                "(hands_up/fear_crouch/threat_fight qua skeleton). Tải file "
+                ".task tại https://storage.googleapis.com/mediapipe-models/"
+                "pose_landmarker/pose_landmarker_lite/float16/latest/"
+                "pose_landmarker_lite.task và đặt vào %s", path, path,
+            )
+            return
+
+        logger.info("🔄 Đang nạp MediaPipe PoseLandmarker (Tasks API) từ %s...", path)
+        try:
+            from mediapipe.tasks.python import BaseOptions
+            from mediapipe.tasks.python import vision as mp_vision
+
+            def _load():
+                options = mp_vision.PoseLandmarkerOptions(
+                    base_options=BaseOptions(model_asset_path=path),
+                    running_mode=mp_vision.RunningMode.IMAGE,
+                    num_poses=1,
+                    min_pose_detection_confidence=0.35,
+                    min_tracking_confidence=0.35,
+                )
+                return mp_vision.PoseLandmarker.create_from_options(options)
+
+            self.pose_landmarker = await loop.run_in_executor(None, _load)
+            logger.info("✅ PoseLandmarker nạp xong")
+        except Exception as e:
+            self.pose_landmarker = None
+            logger.warning("⚠️  PoseLandmarker không nạp được (%s) — tắt pose heuristics", e)
 
     async def _init_audio_tagger(self, loop):
         """Nạp AST nếu có sẵn trong audio_model_dir, fallback PANNs."""
@@ -382,6 +433,26 @@ class ModelRegistry:
         phones = [r["bbox"] for r in predictions if "phone" in r["cls"].lower()]
         return weapons, phones
 
+    def run_pose(self, frame: np.ndarray) -> Optional[list]:
+        """
+        Chạy PoseLandmarker trên một frame BGR (OpenCV).
+        Trả về list 33 `NormalizedLandmark` (mỗi cái có .x/.y/.z/.visibility)
+        của người nổi bật nhất, hoặc None nếu không có pose/model.
+        """
+        if self.pose_landmarker is None:
+            return None
+        import mediapipe as mp
+        rgb = frame[:, :, ::-1]  # BGR -> RGB, tránh phụ thuộc cv2 ở module này
+        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
+        try:
+            result = self.pose_landmarker.detect(image)
+        except Exception as e:
+            logger.debug("PoseLandmarker.detect lỗi: %s", e)
+            return None
+        if not result.pose_landmarks:
+            return None
+        return result.pose_landmarks[0]
+
     def classify_audio(self, audio: np.ndarray, sample_rate: int) -> list[dict]:
         """
         Phân loại một đoạn âm thanh mono float32.
@@ -481,6 +552,11 @@ class ModelRegistry:
         return detections
 
     async def close(self):
-        """Không có tài nguyên ngoài tiến trình cần giải phóng (model ở RAM/VRAM,
-        tự thu hồi khi tiến trình dừng). Giữ async để khớp API supervisor gọi."""
-        return None
+        """PoseLandmarker giữ handle TFLite cần đóng rõ ràng; các model còn lại
+        chỉ ở RAM/VRAM, tự thu hồi khi tiến trình dừng."""
+        if self.pose_landmarker is not None:
+            try:
+                self.pose_landmarker.close()
+            except Exception:
+                pass
+            self.pose_landmarker = None

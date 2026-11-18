@@ -81,9 +81,6 @@ class CameraWorker:
         # HLS
         self._hls: Optional[HLSWriter] = None
 
-        # Pose (riêng từng camera — có state nội bộ giữa các lần process())
-        self._mp_pose = None
-
         # Âm thanh
         self._audio_task: Optional[asyncio.Task] = None
         self._audio_process: Optional[asyncio.subprocess.Process] = None
@@ -126,16 +123,6 @@ class CameraWorker:
         self._hls = HLSWriter(self.rtsp_url, output_dir=hls_dir)
         await self._hls.start()
 
-        try:
-            import mediapipe as mp
-            self._mp_pose = mp.solutions.pose.Pose(
-                static_image_mode=True, model_complexity=1, smooth_landmarks=False,
-                min_detection_confidence=0.35, min_tracking_confidence=0.35,
-            )
-        except Exception as e:
-            logger.warning("Camera %s: MediaPipe Pose không nạp được (%s) — bỏ qua pose heuristics", self.camera_id, e)
-            self._mp_pose = None
-
         self._audio_task = asyncio.create_task(self._audio_capture_loop())
 
     async def run(self):
@@ -169,11 +156,6 @@ class CameraWorker:
                 pass
         if self._hls:
             await self._hls.stop()
-        if self._mp_pose:
-            try:
-                self._mp_pose.close()
-            except Exception:
-                pass
 
     def status(self) -> dict:
         return {
@@ -278,15 +260,12 @@ class CameraWorker:
             async with self.models.infer_lock:
                 obj_dets, context = await loop.run_in_executor(None, self.models.run_yolox, frame)
                 weapon_dets, phone_boxes = await loop.run_in_executor(None, self.models.run_weapon, frame)
+                landmarks = await loop.run_in_executor(None, self.models.run_pose, frame)
         except Exception as e:
-            logger.error("Camera %s: lỗi YOLOX/weapon (%s)", self.camera_id, e)
-            obj_dets, context, weapon_dets, phone_boxes = [], {}, [], []
+            logger.error("Camera %s: lỗi YOLOX/weapon/pose (%s)", self.camera_id, e)
+            obj_dets, context, weapon_dets, phone_boxes, landmarks = [], {}, [], [], None
 
-        try:
-            pose_dets = await loop.run_in_executor(None, self._run_pose, frame) if self._mp_pose else []
-        except Exception as e:
-            logger.error("Camera %s: lỗi MediaPipe (%s)", self.camera_id, e)
-            pose_dets = []
+        pose_dets = self._run_pose(frame, landmarks) if landmarks is not None else []
 
         audio_dets = await self._poll_audio()
 
@@ -419,19 +398,15 @@ class CameraWorker:
     # MEDIAPIPE POSE
     # =========================================================================
 
-    def _run_pose(self, frame: np.ndarray) -> list[dict]:
-        """hands_up / tư thế cầm vũ khí / fear_crouch / threat_fight qua skeleton."""
-        h, w = frame.shape[:2]
-        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        try:
-            results = self._mp_pose.process(rgb)
-        except Exception as e:
-            logger.debug("MediaPipe process error: %s", e)
-            return []
-        if not results.pose_landmarks:
-            return []
+    def _run_pose(self, frame: np.ndarray, landmarks: list) -> list[dict]:
+        """hands_up / tư thế cầm vũ khí / fear_crouch / threat_fight qua skeleton.
 
-        lm = results.pose_landmarks.landmark
+        `landmarks` là 33 `NormalizedLandmark` (.x/.y/.z/.visibility) từ
+        `ModelRegistry.run_pose()` (MediaPipe Tasks API, dùng chung mọi
+        camera) — hàm này chỉ còn áp heuristic hình học, không tự gọi
+        MediaPipe nữa."""
+        h, w = frame.shape[:2]
+        lm = landmarks
 
         def vis(idx, min_vis=0.35):
             return lm[idx].visibility > min_vis

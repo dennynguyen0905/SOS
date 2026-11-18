@@ -118,7 +118,10 @@ class Settings(BaseSettings):
     weapon_coco_fallback: bool = Field(default=True)
 
     audio_model_dir: str = Field(default="models/audio")
+    # `pose_model_weights` không được vision/ dùng ở đâu cả — leftover, ngoài
+    # phạm vi sửa ở đây. Model pose thật dùng field dưới.
     pose_model_weights: str = Field(default="models/pose/best_coco_AP_epoch_66.pth")
+    pose_task_model_path: str = Field(default="models/pose_landmarker_lite.task")
 
     # ── Công cụ thử nghiệm (chọn model, upload video, seek) ───────────────────
     # Các endpoint này trước đây KHÔNG xác thực và cho upload file tuỳ ý.

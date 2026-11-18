@@ -26,13 +26,21 @@ bản đang hosting vẫn chạy được như trước trong lúc bản này ho
 Thiếu `vision/` thì supervisor tự tắt phần AI và ghi log; toàn bộ API vẫn chạy
 bình thường (xem `services/camera_supervisor.py::_load_vision`).
 
-**Ghi chú MediaPipe**: venv hiện có `mediapipe==0.10.35`, bản này đã bỏ API
-`solutions` cũ nên nhận diện tư thế (giơ tay/cúp người) tự tắt một cách an
-toàn (có try/except), không crash. `requirements.txt` pin
-`mediapipe>=0.10.0,<0.10.15` cho máy mới cài từ đầu, nhưng venv của
-SOS-Camera đang chạy hosting thật thì **chưa** hạ cấp — không tự ý sửa vì đó
-là venv phục vụ site đang chạy. Cần quyết định: hạ cấp mediapipe trong venv
-đó, hoặc viết lại phần pose bằng MediaPipe Tasks API mới.
+**MediaPipe**: đã viết lại để dùng **Tasks API** (`PoseLandmarker`) thay cho
+`solutions.pose` cũ (bị gỡ khỏi mediapipe >=0.10.15). Giờ pose load **dùng
+chung** trong `ModelRegistry` (không còn mỗi camera một instance), qua
+`infer_lock` giống YOLOX/weapon. Cần file model:
+
+```bash
+mkdir -p sosalert/backend/models
+curl -L -o sosalert/backend/models/pose_landmarker_lite.task \
+  https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task
+```
+
+Thiếu file này thì pose heuristics (hands_up/fear_crouch/threat_fight/tư thế
+cầm vũ khí qua skeleton) tự tắt, có log cảnh báo, không crash — xem
+`vision/model_registry.py::_init_pose_landmarker`. Đã test: nạp model, gọi
+`detect()` trên khung trống không lỗi.
 
 ## Chạy bằng Docker (khuyên dùng cho cutover)
 

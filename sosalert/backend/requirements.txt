@@ -32,10 +32,10 @@ tqdm
 thop
 pycocotools
 
-# MediaPipe Pose. LƯU Ý: bản >=0.10.15 đã bỏ API `solutions` cũ — nếu nâng
-# cấp, phần nhận diện tư thế trong vision/camera_worker.py sẽ tự tắt (có bắt
-# lỗi), không crash, nhưng mất tính năng. Xem sosalert/README.md.
-mediapipe>=0.10.0,<0.10.15
+# MediaPipe Pose qua Tasks API (PoseLandmarker), KHÔNG dùng `solutions` cũ
+# (đã bị bỏ khỏi bản >=0.10.15). Cần đặt file models/pose_landmarker_lite.task
+# — xem sosalert/README.md. Thiếu file thì pose heuristics tự tắt, không crash.
+mediapipe>=0.10.15
 
 ultralytics>=8.0.0
 transformers>=4.30.0
