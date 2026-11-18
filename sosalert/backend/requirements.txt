@@ -1,0 +1,45 @@
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+websockets>=12.0
+numpy>=1.24.0,<2.0.0
+httpx>=0.27.0
+python-multipart>=0.0.12
+pydantic>=2.7.0
+pydantic-settings>=2.3.0
+pillow>=10.4.0
+python-dotenv>=1.0.1
+aiofiles>=24.1.0
+opencv-python-headless>=4.10.0
+torch>=1.7.0
+torchvision
+
+# ── DB: SQLAlchemy 2.1 async + Alembic (thay create_all) ──────────────────────
+sqlalchemy>=2.1.0
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.9
+alembic>=1.13.0
+greenlet>=3.0.0
+
+# ── Auth ───────────────────────────────────────────────────────────────────
+bcrypt>=4.1.0
+python-jose[cryptography]>=3.3.0
+
+# ── AI Models (giống SOS-Camera/backend, dùng chung qua ModelRegistry) ───────
+tabulate
+loguru
+scikit-image
+tqdm
+thop
+pycocotools
+
+# MediaPipe Pose. LƯU Ý: bản >=0.10.15 đã bỏ API `solutions` cũ — nếu nâng
+# cấp, phần nhận diện tư thế trong vision/camera_worker.py sẽ tự tắt (có bắt
+# lỗi), không crash, nhưng mất tính năng. Xem sosalert/README.md.
+mediapipe>=0.10.0,<0.10.15
+
+ultralytics>=8.0.0
+transformers>=4.30.0
+panns-inference>=0.1.1
+librosa>=0.10.0
+sounddevice>=0.4.6
+onnxruntime>=1.15.0

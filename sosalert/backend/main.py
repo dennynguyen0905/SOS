@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
-from api import alerts, auth as auth_api, cameras, dashboard, stores, users, webhook, ws
+from api import alerts, auth as auth_api, cameras, dashboard, stores, stream, users, webhook, ws
 from auth import hash_password
 from config import DEFAULT_ADMIN, config
 from database import AsyncSessionLocal, engine
@@ -120,7 +120,7 @@ os.makedirs(config.snapshot_dir, exist_ok=True)
 app.mount("/snapshots", StaticFiles(directory=config.snapshot_dir), name="snapshots")
 
 for r in (auth_api.router, users.router, stores.router, cameras.router,
-          alerts.router, dashboard.router, webhook.router, ws.router):
+          alerts.router, dashboard.router, webhook.router, ws.router, stream.router):
     app.include_router(r)
 
 

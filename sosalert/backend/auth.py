@@ -103,6 +103,30 @@ def require_permission(permission: str):
     return check
 
 
+def create_stream_token(camera_id: str) -> tuple[str, float]:
+    """
+    Token xem luồng ngắn hạn, KHÔNG dùng `jwt_secret` — token này lộ ra trong
+    URL (query string của HLS/ảnh), nên ký bằng khoá riêng và tách phạm vi
+    theo `camera_id` để lộ một luồng không kéo theo lộ quyền truy cập khác.
+    """
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=config.stream_token_ttl_seconds)
+    payload = {"camera_id": camera_id, "purpose": "stream", "exp": expires_at}
+    token = jwt.encode(payload, config.stream_token_secret, algorithm=config.jwt_algorithm)
+    return token, expires_at.timestamp()
+
+
+def verify_stream_token(token: Optional[str], camera_id: str) -> bool:
+    """True nếu token hợp lệ, còn hạn, và đúng camera — không ném lỗi."""
+    if not token:
+        return False
+    try:
+        payload = jwt.decode(token, config.stream_token_secret, algorithms=[config.jwt_algorithm])
+    except JWTError:
+        return False
+    return payload.get("purpose") == "stream" and payload.get("camera_id") == camera_id
+
+
 def require_any_permission(*permissions: str):
     async def check(current_user: User = Depends(get_current_user)) -> User:
         if not any(has_permission(current_user, p) for p in permissions):

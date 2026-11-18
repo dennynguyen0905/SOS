@@ -16,13 +16,41 @@ bản đang hosting vẫn chạy được như trước trong lúc bản này ho
 | Cấu trúc thư mục, cấu hình, model, Alembic | xong |
 | API: auth, users, stores, cameras, alerts, dashboard, webhook, WebSocket | xong, 51/51 kiểm thử đạt |
 | Tác vụ nền: offline 60s, tự đóng 30 phút | xong |
-| `vision/`: `ModelRegistry`, `CameraWorker` (phần AI) | **chưa làm** |
-| Endpoint luồng: snapshot, HLS, stream token, panic | **chưa làm** (cần `vision/`) |
-| Frontend 4 màn theo thiết kế mới | **chưa làm** |
+| `vision/`: `ModelRegistry`, `CameraWorker` (phần AI) | xong — xem ghi chú MediaPipe dưới |
+| Endpoint luồng: snapshot, HLS, stream token, panic | xong (`api/stream.py`) |
+| Frontend 4 màn theo thiết kế mới | xong, build thật thành công (`sosalert/frontend/`) |
+| Docker: Dockerfile + requirements.txt backend/frontend, docker-compose, start/stop | xong |
 | Migration trên DB thật `sosalert` | **chưa chạy** — chỉ chạy thử trên DB nháp |
+| Cutover hosting thật (`cloudflared`, control panel :7700) | **chưa làm** — chỉ có bản nháp, xem `hosting/` |
 
 Thiếu `vision/` thì supervisor tự tắt phần AI và ghi log; toàn bộ API vẫn chạy
 bình thường (xem `services/camera_supervisor.py::_load_vision`).
+
+**Ghi chú MediaPipe**: venv hiện có `mediapipe==0.10.35`, bản này đã bỏ API
+`solutions` cũ nên nhận diện tư thế (giơ tay/cúp người) tự tắt một cách an
+toàn (có try/except), không crash. `requirements.txt` pin
+`mediapipe>=0.10.0,<0.10.15` cho máy mới cài từ đầu, nhưng venv của
+SOS-Camera đang chạy hosting thật thì **chưa** hạ cấp — không tự ý sửa vì đó
+là venv phục vụ site đang chạy. Cần quyết định: hạ cấp mediapipe trong venv
+đó, hoặc viết lại phần pose bằng MediaPipe Tasks API mới.
+
+## Chạy bằng Docker (khuyên dùng cho cutover)
+
+```bash
+cd sosalert
+cp .env.example .env   # rồi tự sinh JWT_SECRET/STREAM_TOKEN_SECRET/STREAM_VIEW_KEY thật
+docker compose up -d --build
+```
+
+Backend ở `:8000`, frontend (nginx, build tĩnh) ở `:5273`, Postgres ở `:5432`.
+Không có Redis — bản gộp bỏ hẳn vì điểm hành vi giờ sống trong RAM của từng
+`CameraWorker` (một tiến trình, không cần chia sẻ state qua Redis nữa).
+Model nặng (`*.pth`, `models/weapon`, `models/audio`) mount từ
+`./backend/models` vào container, không build vào image.
+
+Xem `hosting/cloudflared-config.draft.yml` và `hosting/management-config.patch.md`
+cho bước cutover tunnel + control panel :7700 — **cả hai chỉ là bản nháp**,
+chưa áp dụng vào hệ thống thật.
 
 ## Chạy
 
