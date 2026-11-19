@@ -4,6 +4,7 @@ import Hls from 'hls.js'
 import { api, openCameraSocket, fetchThumbnail, getToken } from '../api'
 import { Breadcrumb, ScoreMeter } from '../components/Common'
 import { SeverityBadge } from '../components/StatusBadge'
+import { EvidenceThumb, EvidenceLightbox, fmtTime } from '../components/EvidenceImage'
 
 export default function CameraPage() {
   const { id } = useParams()
@@ -21,6 +22,7 @@ export default function CameraPage() {
   const [streamError, setStreamError] = useState(null)
   const [retryKey, setRetryKey] = useState(0)
   const [thumb, setThumb] = useState(null)
+  const [zoomBehavior, setZoomBehavior] = useState(null)
 
   const loadActiveAlert = useCallback(() => {
     api.alerts({ camera_id: id, status: 'open', limit: 1 })
@@ -256,12 +258,22 @@ export default function CameraPage() {
                 <span style={{ fontSize: 13, color: '#64748B' }}>Các sự kiện được nhận diện sẽ hiện ở đây, kèm số điểm đóng góp.</span>
               </div>
             ) : (
-              behaviors.map((b, i) => (
-                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, padding: '8px 0', borderTop: i ? '1px solid #EEF2F7' : 'none' }}>
-                  <span>{b.label || b.behavior}</span>
-                  <span style={{ fontWeight: 600 }}>+{b.score}</span>
-                </div>
-              ))
+              <div style={{ maxHeight: 380, overflowY: 'auto', display: 'flex', flexDirection: 'column' }}>
+                {behaviors.map((b, i) => (
+                  <div key={`${b.behavior}_${b.source}`} style={{ display: 'flex', gap: 12, alignItems: 'flex-start', fontSize: 14, padding: '10px 0', borderTop: i ? '1px solid #EEF2F7' : 'none' }}>
+                    <EvidenceThumb b={b} onOpen={setZoomBehavior} />
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+                      <span style={{ fontWeight: 600 }}>{b.label || b.behavior}</span>
+                      <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        {b.source === 'audio' ? 'Âm thanh' : 'Hình ảnh'}
+                        {b.confidence != null && ` · ${Math.round(b.confidence * 100)}%`}
+                        {b.evidence?.time && ` · ${fmtTime(b.evidence.time)}`}
+                      </span>
+                    </div>
+                    <span style={{ fontWeight: 600 }}>+{b.score}</span>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 
@@ -309,6 +321,8 @@ export default function CameraPage() {
           </div>
         </aside>
       </div>
+      {/* Giữ nguyên bản đã bấm (không tự đổi khung khi status cập nhật) để xem ổn định. */}
+      {zoomBehavior && <EvidenceLightbox b={zoomBehavior} onClose={() => setZoomBehavior(null)} />}
     </div>
   )
 }

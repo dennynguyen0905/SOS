@@ -137,6 +137,29 @@ export async function fetchThumbnail(cameraId, { signal } = {}) {
   }
 }
 
+// Ảnh bằng chứng của hành vi (đường dẫn tương đối kèm ?v=<thời điểm> từ status).
+// Cache blob URL theo (đường dẫn+kích thước) — URL đã có phiên bản nên không đổi
+// nội dung; thumbnail mới chỉ tải khi `v` đổi. Giữ tối đa 80 ảnh.
+const _evidenceCache = new Map()
+export async function fetchEvidenceImage(path, size = 'thumb') {
+  const key = `${path}&size=${size}`
+  if (_evidenceCache.has(key)) return _evidenceCache.get(key)
+  try {
+    const res = await fetch(`${API_BASE}${key}`, { headers: { Authorization: `Bearer ${getToken() || ''}` } })
+    if (!res.ok) return null
+    const url = URL.createObjectURL(await res.blob())
+    _evidenceCache.set(key, url)
+    if (_evidenceCache.size > 80) {
+      const oldest = _evidenceCache.keys().next().value
+      URL.revokeObjectURL(_evidenceCache.get(oldest))
+      _evidenceCache.delete(oldest)
+    }
+    return url
+  } catch {
+    return null
+  }
+}
+
 export function openAlertsSocket(onMessage) {
   const token = getToken()
   const ws = new WebSocket(`${WS_BASE}/ws/alerts${token ? `?token=${token}` : ''}`)

@@ -174,13 +174,38 @@ class CameraWorker:
             "current_score": self._current_score,
             "alert_level": self._alert_level,
             "active_behaviors": [
-                {"behavior": e["behavior"], "label": e["label"], "score": e["score"], "source": e["source"]}
-                for e in self._active_behaviors.values()
+                {
+                    "behavior": e["behavior"], "label": e["label"], "score": e["score"], "source": e["source"],
+                    "confidence": round(float(e["confidence"]), 3),
+                    "evidence": self.evidence_info(e["behavior"]) if e["source"] == "image" else None,
+                }
+                for e in list(self._active_behaviors.values())
             ],
             "session_active": self._session_active,
             "last_frame_at": self._last_frame_at,
             "hls_ready": self._hls.is_ready() if self._hls else False,
             "last_alert_id": self._last_alert_id,
+        }
+
+    @staticmethod
+    def _box(b) -> Optional[list]:
+        return [int(v) for v in b] if b else None
+
+    def evidence_info(self, behavior: str) -> Optional[dict]:
+        """Bbox + ảnh bằng chứng của một hành vi (toạ độ pixel x1,y1,x2,y2 trên khung
+        `frame_w`×`frame_h`); None nếu chưa có khung gốc. Ảnh lấy qua
+        GET /api/cameras/{id}/evidence/{behavior}?v=<time>."""
+        ev = self._evidence.get(behavior)
+        if not ev or ev.get("raw") is None:
+            return None
+        h, w = ev["raw"].shape[:2]
+        return {
+            "bbox": self._box(ev.get("bbox")),
+            "actor_bbox": self._box(ev.get("person_bbox")),
+            "confidence": round(float(ev["confidence"]), 3),
+            "time": ev["timestamp"],
+            "frame_w": int(w), "frame_h": int(h),
+            "url": f"/api/cameras/{self.camera_id}/evidence/{behavior}?v={int(ev['timestamp'] * 1000)}",
         }
 
     def end_alert_session(self):
@@ -311,13 +336,32 @@ class CameraWorker:
         annotated = self._draw_annotations(frame, all_dets, context)
         self._last_annotated_frame = annotated
         self._overlay = {"dets": all_dets, "context": context, "ts": time.time(), "w": frame.shape[1]}
-        self._record_evidence(all_dets, annotated, timestamp)
+        self._record_evidence(all_dets, annotated, timestamp, raw_frame=frame)
 
         total_score, alert_level, active_events = self._process_detections(all_dets, audio_dets, timestamp)
         self._current_score = total_score
         self._alert_level = alert_level
 
         await self._maybe_trigger_alert(alert_level, total_score, active_events, timestamp)
+        await self._push_status()
+
+    async def _push_status(self):
+        """Đẩy trạng thái (điểm + hành vi kèm ảnh bằng chứng/bbox) lên kênh WebSocket
+        của camera ngay khi tập hành vi/điểm đổi, hoặc làm tươi ảnh mỗi ~3 giây
+        — để panel "Hành vi phát hiện" không phải chờ polling."""
+        sig = (self._current_score, self._alert_level, tuple(sorted(self._active_behaviors)))
+        now = time.time()
+        if sig == getattr(self, "_status_sig", None) and now - getattr(self, "_status_pushed_at", 0.0) < 3.0:
+            return
+        self._status_sig, self._status_pushed_at = sig, now
+        try:
+            from services.ws_manager import camera_channel, ws_manager
+            await ws_manager.broadcast(
+                {"type": "status", "camera_id": self.camera_id, **self.status()},
+                camera_channel(self.camera_id),
+            )
+        except Exception as e:
+            logger.debug("Camera %s: không đẩy được status qua WS (%s)", self.camera_id, e)
 
     def _suppress_phone_weapons(self, weapons: list[dict], phone_boxes: list[tuple]) -> list[dict]:
         """Bỏ box vũ khí nằm phần lớn trong box điện thoại (hay bị nhầm thành súng)."""
@@ -387,8 +431,9 @@ class CameraWorker:
             if best is not None and best_ov >= need:
                 det["person_bbox"] = best
 
-    def _record_evidence(self, detections: list[dict], annotated_frame, timestamp: float):
-        """Giữ khung đã vẽ gần nhất mà mỗi hành vi được phát hiện."""
+    def _record_evidence(self, detections: list[dict], annotated_frame, timestamp: float, raw_frame=None):
+        """Giữ khung gần nhất mà mỗi hành vi được phát hiện: khung đã vẽ (cho ảnh
+        cảnh báo) và khung GỐC (để frontend vẽ bbox đè lên, không bị méo khi co giãn)."""
         if annotated_frame is None:
             return
         for det in detections:
@@ -404,6 +449,7 @@ class CameraWorker:
                 "bbox": det.get("bbox"),
                 "person_bbox": det.get("person_bbox"),
                 "frame": annotated_frame,
+                "raw": raw_frame,
             }
 
     def _get_evidence(self, behaviors: list[str], max_age_s: float = 120.0) -> list[dict]:

@@ -81,7 +81,7 @@ async def get_snapshot(
     db: AsyncSession = Depends(get_db),
 ):
     """
-    JPEG khung mới nhất (đã vẽ khung nhận dạng) của camera đang chạy.
+    JPEG khung mới nhất (khung gốc, không bbox) của camera đang chạy.
 
     Dùng cho ảnh thumbnail làm mới định kỳ (dashboard, danh sách camera) và
     cho khung chờ trước khi HLS kịp sẵn sàng ở màn Camera.
@@ -114,12 +114,12 @@ _THUMB_STALE_FRAME_SECONDS = 30.0  # khung cũ hơn mức này coi như camera k
 _thumb_cache: dict[str, tuple[float, bytes]] = {}
 
 
-def _encode_thumbnail(frame) -> Optional[bytes]:
+def _encode_thumbnail(frame, max_width: int = _THUMB_MAX_WIDTH, quality: int = 70) -> Optional[bytes]:
     import cv2
     h, w = frame.shape[:2]
-    if w > _THUMB_MAX_WIDTH:
-        frame = cv2.resize(frame, (_THUMB_MAX_WIDTH, int(h * _THUMB_MAX_WIDTH / w)), interpolation=cv2.INTER_AREA)
-    ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    if w > max_width:
+        frame = cv2.resize(frame, (max_width, int(h * max_width / w)), interpolation=cv2.INTER_AREA)
+    ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, quality])
     return buffer.tobytes() if ok else None
 
 
@@ -190,6 +190,38 @@ async def get_thumbnail(
         return FileResponse(path, media_type="image/jpeg",
                             headers={**headers, "X-Thumbnail-Source": "alert"})
     raise HTTPException(404, "Chưa có ảnh xem trước cho camera này")
+
+
+@router.get("/{camera_id}/evidence/{behavior}")
+async def get_evidence(
+    camera_id: str,
+    behavior: str,
+    size: str = Query("thumb", pattern="^(thumb|full)$"),
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Ảnh bằng chứng GỐC (không vẽ bbox) của một hành vi đang phát hiện, đã thu nhỏ:
+    `size=thumb` 320px (danh sách), `size=full` 1280px (phóng to). Bbox đi riêng
+    trong `status.active_behaviors[].evidence` để frontend vẽ overlay theo tỉ lệ.
+    URL có `?v=<thời điểm>` nên trình duyệt cache được theo từng khung.
+    """
+    import asyncio
+
+    await _get_camera(db, camera_id)
+    _authorize_stream(camera_id, token, authorization)
+
+    worker = supervisor.get_worker(camera_id)
+    ev = worker._evidence.get(behavior) if worker is not None else None
+    raw = ev.get("raw") if ev else None
+    if raw is None:
+        raise HTTPException(404, "Chưa có ảnh bằng chứng cho hành vi này")
+    width, quality = (320, 72) if size == "thumb" else (1280, 85)
+    data = await asyncio.get_running_loop().run_in_executor(None, _encode_thumbnail, raw.copy(), width, quality)
+    if not data:
+        raise HTTPException(500, "Không mã hoá được ảnh bằng chứng")
+    return Response(content=data, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=300"})
 
 
 @router.get("/{camera_id}/hls/playlist.m3u8")

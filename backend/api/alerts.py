@@ -158,6 +158,7 @@ async def review_alert(
     await change_status(
         db, alert=alert, new_status=STATUS_REVIEWING,
         user_id=current_user.id, user_name=current_user.full_name,
+        reset_score=True,
     )
     return {"success": True, "alert_id": alert_id, "status": STATUS_REVIEWING}
 
@@ -174,6 +175,7 @@ async def confirm_alert(
     await change_status(
         db, alert=alert, new_status=STATUS_CONFIRMED, resolution="confirmed",
         user_id=current_user.id, user_name=current_user.full_name, notes=body.notes,
+        reset_score=True,  # operator đã tiếp nhận → camera sẵn sàng báo sự việc mới
     )
     return {"success": True, "alert_id": alert_id, "status": STATUS_CONFIRMED}
 
