@@ -101,7 +101,8 @@ export const api = {
   camera: (id) => request(`/api/cameras/${id}`),
   cameraConfig: (id) => request(`/api/cameras/${id}/config`),
   cameraStatus: (id) => request(`/api/cameras/${id}/status`),
-  cameraStreamToken: (id) => request(`/api/cameras/${id}/stream-token`),
+  // Cấp token xem ngắn hạn + URL HLS/ảnh (endpoint /stream của backend).
+  cameraStreamToken: (id) => request(`/api/cameras/${id}/stream`),
   cameraPanic: (id) => request(`/api/cameras/${id}/panic`, { method: 'POST' }),
   snapshotUrl: (id) => `${API_BASE}/api/cameras/${id}/snapshot?t=${Date.now()}`,
   hlsPlaylistUrl: (id, token) => `${API_BASE}/api/cameras/${id}/hls/playlist.m3u8${token ? `?token=${token}` : ''}`,
@@ -116,6 +117,24 @@ export const api = {
     request(`/api/alerts/${id}/false-alarm`, { method: 'POST', body: JSON.stringify({ notes }) }),
   resolveAlert: (id, notes) =>
     request(`/api/alerts/${id}/resolve`, { method: 'POST', body: JSON.stringify({ notes }) }),
+}
+
+// Ảnh xem trước: <img> không gắn được header Authorization nên tải bằng fetch
+// rồi tạo blob URL. Trả { url, source } (source: 'live' | 'alert'), hoặc null
+// khi camera chưa có ảnh (404) / lỗi — bên gọi tự hiện khung mặc định.
+// Bên gọi phải URL.revokeObjectURL(url) khi bỏ ảnh.
+export async function fetchThumbnail(cameraId, { signal } = {}) {
+  try {
+    const res = await fetch(`${API_BASE}/api/cameras/${cameraId}/thumbnail`, {
+      headers: { Authorization: `Bearer ${getToken() || ''}` },
+      cache: 'no-store',
+      signal,
+    })
+    if (!res.ok) return null
+    return { url: URL.createObjectURL(await res.blob()), source: res.headers.get('X-Thumbnail-Source') || 'live' }
+  } catch {
+    return null
+  }
 }
 
 export function openAlertsSocket(onMessage) {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import Hls from 'hls.js'
-import { api, openCameraSocket } from '../api'
+import { api, openCameraSocket, fetchThumbnail, getToken } from '../api'
 import { Breadcrumb, ScoreMeter } from '../components/Common'
 import { SeverityBadge } from '../components/StatusBadge'
 
@@ -16,6 +16,11 @@ export default function CameraPage() {
   const [actionBusy, setActionBusy] = useState(false)
   const videoRef = useRef(null)
   const hlsRef = useRef(null)
+  // Trạng thái luồng video: connecting | playing | offline | error
+  const [phase, setPhase] = useState('connecting')
+  const [streamError, setStreamError] = useState(null)
+  const [retryKey, setRetryKey] = useState(0)
+  const [thumb, setThumb] = useState(null)
 
   const loadActiveAlert = useCallback(() => {
     api.alerts({ camera_id: id, status: 'open', limit: 1 })
@@ -25,6 +30,8 @@ export default function CameraPage() {
 
   useEffect(() => {
     setCamera(null)
+    setPhase('connecting')
+    setStreamError(null)
     api.camera(id).then(setCamera).catch((e) => setError(e.message))
     api.cameraConfig(id).then(setConfig).catch(() => {})
     api.cameraStatus(id).then(setStatus).catch(() => {})
@@ -50,37 +57,108 @@ export default function CameraPage() {
     return () => clearInterval(t)
   }, [id, loadActiveAlert])
 
-  // HLS: mint stream token rồi gắn vào hls.js. Có thể endpoint /stream-token
-  // hoặc /hls chưa tồn tại (agent khác đang làm song song) — xuống trạng thái
-  // "đang kết nối" một cách yên lặng thay vì vỡ trang.
+  // Luồng HLS — màn này là nơi DUY NHẤT mở HLS. Camera ngoại tuyến thì không
+  // gọi stream, báo ngay "ngoại tuyến"; online thì xin token qua /stream rồi
+  // phát bằng hls.js, có timeout + báo lỗi cụ thể thay vì treo "đang kết nối".
+  // `online` đổi qua WebSocket camera_status → effect tự dựng/huỷ luồng.
+  const online = camera ? !!camera.is_online : null
   useEffect(() => {
+    if (online === null) return undefined
+    if (!online) {
+      setPhase('offline')
+      return undefined
+    }
+
+    const video = videoRef.current
     let cancelled = false
+    let timer = null
+    setPhase('connecting')
+    setStreamError(null)
+
+    const fail = (msg) => {
+      if (cancelled) return
+      clearTimeout(timer)
+      hlsRef.current?.destroy()
+      hlsRef.current = null
+      setStreamError(msg)
+      setPhase('error')
+    }
+    const onPlaying = () => {
+      if (cancelled) return
+      clearTimeout(timer)
+      setPhase('playing')
+    }
+    timer = setTimeout(
+      () => fail('Không nhận được luồng video sau 15 giây. Camera có thể đang khởi động hoặc mất kết nối.'),
+      15000,
+    )
+    video?.addEventListener('playing', onPlaying)
+
     async function attach() {
-      if (!videoRef.current) return
       try {
         const { token } = await api.cameraStreamToken(id)
+        if (cancelled || !video) return
         const src = api.hlsPlaylistUrl(id, token)
-        if (cancelled) return
         if (Hls.isSupported()) {
-          const hls = new Hls()
+          const hls = new Hls({
+            manifestLoadingMaxRetry: 2,
+            manifestLoadingRetryDelay: 1000,
+            // Segment .ts là đường dẫn tương đối (không mang ?token=) → gắn JWT vào header.
+            xhrSetup: (xhr) => {
+              const jwt = getToken()
+              if (jwt) xhr.setRequestHeader('Authorization', `Bearer ${jwt}`)
+            },
+          })
           hlsRef.current = hls
+          hls.on(Hls.Events.ERROR, (_e, data) => {
+            if (!data.fatal) return
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR) fail(`Không tải được luồng video (${data.details}). Luồng chưa sẵn sàng hoặc mất kết nối tới máy chủ.`)
+            else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) fail(`Lỗi giải mã video (${data.details}).`)
+            else fail(`Lỗi phát video (${data.details}).`)
+          })
           hls.loadSource(src)
-          hls.attachMedia(videoRef.current)
-          hls.on(Hls.Events.ERROR, () => { /* giữ trạng thái "đang kết nối" — không có luồng thật chưa */ })
-        } else if (videoRef.current.canPlayType('application/vnd.apple.mpegurl')) {
-          videoRef.current.src = src
+          hls.attachMedia(video)
+        } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+          video.onerror = () => fail('Trình duyệt không phát được luồng video.')
+          video.src = src
+        } else {
+          fail('Trình duyệt không hỗ trợ phát HLS.')
         }
-      } catch {
-        /* endpoint luồng chưa sẵn sàng — giữ khung "đang kết nối" */
+      } catch (e) {
+        fail(`Không xin được quyền xem luồng: ${e.message}`)
       }
     }
     attach()
+
     return () => {
       cancelled = true
+      clearTimeout(timer)
+      video?.removeEventListener('playing', onPlaying)
       hlsRef.current?.destroy()
       hlsRef.current = null
+      if (video) {
+        video.onerror = null
+        video.removeAttribute('src')
+        video.load()
+      }
     }
-  }, [id])
+  }, [id, online, retryKey])
+
+  // Ngoại tuyến / lỗi luồng: lấy ảnh cuối cùng làm nền cho khung.
+  useEffect(() => {
+    if (phase !== 'offline' && phase !== 'error') return undefined
+    let alive = true
+    let url = null
+    fetchThumbnail(id).then((t) => {
+      if (!alive) { if (t) URL.revokeObjectURL(t.url); return }
+      if (t) { url = t.url; setThumb(t) }
+    })
+    return () => {
+      alive = false
+      if (url) URL.revokeObjectURL(url)
+      setThumb(null)
+    }
+  }, [phase, id])
 
   async function runAction(fn) {
     setActionBusy(true)
@@ -145,9 +223,23 @@ export default function CameraPage() {
       <div style={{ flex: 1, display: 'flex', flexWrap: 'wrap', gap: 24, padding: '24px 32px 40px', alignItems: 'flex-start' }}>
         <section style={{ flex: '999 1 560px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div style={{ position: 'relative', background: 'var(--video-frame)', borderRadius: 20, overflow: 'hidden', aspectRatio: '16/9', minHeight: 320, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <span style={{ position: 'absolute', top: 16, left: 16, background: 'var(--action)', color: '#FFFFFF', fontSize: 12, fontWeight: 700, borderRadius: 8, padding: '5px 10px', letterSpacing: '0.04em' }}>TRỰC TIẾP</span>
-            <video ref={videoRef} autoPlay muted playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
-            <ConnectingOverlay />
+            {phase === 'playing' && (
+              <span style={{ position: 'absolute', top: 16, left: 16, zIndex: 2, background: 'var(--action)', color: '#FFFFFF', fontSize: 12, fontWeight: 700, borderRadius: 8, padding: '5px 10px', letterSpacing: '0.04em' }}>TRỰC TIẾP</span>
+            )}
+            <video ref={videoRef} autoPlay muted playsInline style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', visibility: phase === 'playing' ? 'visible' : 'hidden' }} />
+            {thumb && (phase === 'offline' || phase === 'error') && (
+              <img src={thumb.url} alt="Ảnh cuối cùng của camera" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 }} />
+            )}
+            {phase === 'connecting' && <ConnectingOverlay />}
+            {phase === 'offline' && (
+              <StatusOverlay
+                title="Camera ngoại tuyến"
+                detail={thumb ? 'Đang hiển thị ảnh cuối cùng. Luồng sẽ tự kết nối lại khi camera trực tuyến.' : 'Chưa nhận được tín hiệu. Luồng sẽ tự kết nối lại khi camera trực tuyến.'}
+              />
+            )}
+            {phase === 'error' && (
+              <StatusOverlay title="Không phát được video" detail={streamError} onRetry={() => setRetryKey((k) => k + 1)} />
+            )}
           </div>
 
           <ScoreMeter score={score} attentionThreshold={thresholds.attention} robberyThreshold={thresholds.robbery} />
@@ -226,6 +318,20 @@ function ConnectingOverlay() {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, color: '#CBD5E1' }}>
       <div style={{ width: 48, height: 48, borderRadius: 999, border: '4px solid #1E293B', borderTopColor: '#60A5FA', animation: 'spin 1s linear infinite' }} />
       <span style={{ fontSize: 15, fontWeight: 500 }}>Đang kết nối luồng video…</span>
+    </div>
+  )
+}
+
+function StatusOverlay({ title, detail, onRetry }) {
+  return (
+    <div role="status" style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, color: '#E2E8F0', textAlign: 'center', padding: '0 24px', maxWidth: 480 }}>
+      <span style={{ fontSize: 18, fontWeight: 700 }}>{title}</span>
+      {detail && <span style={{ fontSize: 14, color: '#CBD5E1' }}>{detail}</span>}
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="btn" style={{ marginTop: 6, minHeight: 40, padding: '0 20px', border: 0, background: 'var(--action)', color: '#FFFFFF' }}>
+          Thử lại
+        </button>
+      )}
     </div>
   )
 }

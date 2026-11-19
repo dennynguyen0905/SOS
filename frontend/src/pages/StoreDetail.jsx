@@ -5,6 +5,7 @@ import { useAuth } from '../auth/AuthContext'
 import { Breadcrumb } from '../components/Common'
 import CameraTile from '../components/CameraTile'
 import AlertRow from '../components/AlertRow'
+import StoreMap, { hasValidCoords } from '../components/StoreMap'
 
 const TABS = ['Camera', 'Cảnh báo', 'Thông tin']
 
@@ -72,6 +73,9 @@ export default function StoreDetail() {
             {store.cameras.map((c) => <CameraTile key={c.id} camera={c} />)}
           </div>
           <SidePanel store={store} openAlerts={openAlerts} />
+          <div className="card" style={{ flex: '1 1 100%', padding: 20, height: 380, boxSizing: 'border-box' }}>
+            <StoreMap stores={mapPoints(store)} single minHeight={220} />
+          </div>
         </section>
       )}
 
@@ -87,6 +91,19 @@ export default function StoreDetail() {
       )}
     </>
   )
+}
+
+// Điểm vẽ trên bản đồ của cửa hàng: ưu tiên toạ độ cửa hàng; nếu chưa có thì
+// lấy trung bình toạ độ các camera hợp lệ; không có gì thì không vẽ (mảng rỗng).
+function mapPoints(store) {
+  let { lat, lon } = store
+  if (!hasValidCoords({ lat, lon })) {
+    const cams = (store.cameras || []).filter(hasValidCoords)
+    if (cams.length === 0) return []
+    lat = cams.reduce((a, c) => a + c.lat, 0) / cams.length
+    lon = cams.reduce((a, c) => a + c.lon, 0) / cams.length
+  }
+  return [{ id: store.id, name: store.name, lat, lon, status: store.status, open_alerts: store.open_alerts }]
 }
 
 const LABEL_STYLE = { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: '#475569' }
