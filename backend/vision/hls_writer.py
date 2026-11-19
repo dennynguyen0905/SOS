@@ -115,6 +115,10 @@ class HLSWriter:
 
     def _build_ffmpeg_cmd(self, playlist_file: str, segment_pattern: str) -> list[str]:
         cmd = ["ffmpeg", "-loglevel", "warning"]
+        if "://" not in self.rtsp_url:
+            # Nguồn là file video cục bộ (demo/test): phát đúng tốc độ thật (-re)
+            # và lặp vô hạn, để file hết không làm luồng HLS dừng.
+            cmd.extend(["-re", "-stream_loop", "-1"])
         if self.rtsp_url.startswith("rtsp://"):
             cmd.extend([
                 "-rtsp_transport", "tcp",

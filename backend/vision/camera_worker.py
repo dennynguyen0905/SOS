@@ -741,10 +741,13 @@ class CameraWorker:
         while True:
             try:
                 if self._audio_process is None:
-                    cmd = [
-                        "ffmpeg", "-y", "-nostdin", "-rtsp_transport", "tcp",
-                        "-i", self.rtsp_url, "-vn", "-f", "f32le", "-ac", "1", "-ar", "32000", "pipe:1",
-                    ]
+                    cmd = ["ffmpeg", "-y", "-nostdin"]
+                    if "://" not in self.rtsp_url:
+                        # File video cục bộ (demo): phát đúng tốc độ thật, lặp vô hạn.
+                        cmd += ["-re", "-stream_loop", "-1"]
+                    elif self.rtsp_url.startswith("rtsp://"):
+                        cmd += ["-rtsp_transport", "tcp"]
+                    cmd += ["-i", self.rtsp_url, "-vn", "-f", "f32le", "-ac", "1", "-ar", "32000", "pipe:1"]
                     self._audio_process = await asyncio.create_subprocess_exec(
                         *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                     )
