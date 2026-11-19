@@ -95,7 +95,8 @@ async def get_snapshot(
 
     # Frame riêng của worker — không có accessor public, nhưng vision/ coi đây
     # là ranh giới ổn định cho endpoint đọc (không gọi phương thức nào khác).
-    frame = worker._last_annotated_frame if worker._last_annotated_frame is not None else worker._last_raw_frame
+    # Xem trực tiếp: khung GỐC, không bbox (bbox chỉ nằm trong ảnh cảnh báo).
+    frame = worker._last_raw_frame if worker._last_raw_frame is not None else worker._last_annotated_frame
     if frame is None:
         raise HTTPException(404, "Chưa có khung hình nào (camera mới kết nối hoặc đang ngoại tuyến)")
 
@@ -105,6 +106,90 @@ async def get_snapshot(
         raise HTTPException(500, "Không mã hoá được ảnh")
     return Response(content=buffer.tobytes(), media_type="image/jpeg",
                      headers={"Cache-Control": "no-store"})
+
+
+_THUMB_TTL_SECONDS = 6.0          # cache ảnh xem trước trong bộ nhớ (5–10s)
+_THUMB_MAX_WIDTH = 640
+_THUMB_STALE_FRAME_SECONDS = 30.0  # khung cũ hơn mức này coi như camera không còn hình
+_thumb_cache: dict[str, tuple[float, bytes]] = {}
+
+
+def _encode_thumbnail(frame) -> Optional[bytes]:
+    import cv2
+    h, w = frame.shape[:2]
+    if w > _THUMB_MAX_WIDTH:
+        frame = cv2.resize(frame, (_THUMB_MAX_WIDTH, int(h * _THUMB_MAX_WIDTH / w)), interpolation=cv2.INTER_AREA)
+    ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 70])
+    return buffer.tobytes() if ok else None
+
+
+async def _latest_alert_snapshot(db: AsyncSession, camera_id: str):
+    """Đường dẫn file ảnh bằng chứng gần nhất của camera (cảnh báo mới nhất có ảnh còn trên đĩa)."""
+    from pathlib import Path
+
+    from sqlalchemy import select
+
+    from models import Alert
+    from services.serializers import normalize_snapshots
+
+    root = Path(config.snapshot_dir).resolve()
+    alerts = (await db.execute(
+        select(Alert).where(Alert.camera_id == camera_id).order_by(Alert.timestamp.desc()).limit(10)
+    )).scalars().all()
+    for alert in alerts:
+        for url in normalize_snapshots(alert.snapshots):
+            path = (root / url[len("/snapshots/"):]).resolve()
+            # Chặn path traversal: file phải nằm trong thư mục snapshot.
+            if root in path.parents and path.is_file():
+                return path
+    return None
+
+
+@router.get("/{camera_id}/thumbnail")
+async def get_thumbnail(
+    camera_id: str,
+    token: Optional[str] = Query(None),
+    authorization: Optional[str] = Header(None),
+    db: AsyncSession = Depends(get_db),
+):
+    """
+    Ảnh xem trước nhẹ (JPEG ≤640px) cho lưới camera — frontend poll 5–10s/lần
+    thay vì mở HLS. Cùng cách xác thực với `/snapshot` (JWT hoặc `?token=`).
+
+    Thứ tự: khung live của worker (cache 6s) → ảnh bằng chứng gần nhất của
+    cảnh báo thuộc camera (khi camera ngoại tuyến/không có khung) → 404 để
+    frontend hiện khung mặc định. Header `X-Thumbnail-Source`: `live`|`alert`.
+    """
+    import asyncio
+    import time
+
+    await _get_camera(db, camera_id)
+    _authorize_stream(camera_id, token, authorization)
+
+    headers = {"Cache-Control": "no-store"}
+    now = time.time()
+
+    cached = _thumb_cache.get(camera_id)
+    if cached and now - cached[0] < _THUMB_TTL_SECONDS:
+        return Response(content=cached[1], media_type="image/jpeg",
+                        headers={**headers, "X-Thumbnail-Source": "live"})
+
+    worker = supervisor.get_worker(camera_id)
+    if worker is not None and worker._last_frame_at and now - worker._last_frame_at < _THUMB_STALE_FRAME_SECONDS:
+        frame = worker._last_raw_frame if worker._last_raw_frame is not None else worker._last_annotated_frame
+        if frame is not None:
+            data = await asyncio.get_running_loop().run_in_executor(None, _encode_thumbnail, frame.copy())
+            if data:
+                _thumb_cache[camera_id] = (now, data)
+                return Response(content=data, media_type="image/jpeg",
+                                headers={**headers, "X-Thumbnail-Source": "live"})
+
+    _thumb_cache.pop(camera_id, None)
+    path = await _latest_alert_snapshot(db, camera_id)
+    if path is not None:
+        return FileResponse(path, media_type="image/jpeg",
+                            headers={**headers, "X-Thumbnail-Source": "alert"})
+    raise HTTPException(404, "Chưa có ảnh xem trước cho camera này")
 
 
 @router.get("/{camera_id}/hls/playlist.m3u8")

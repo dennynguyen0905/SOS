@@ -153,7 +153,7 @@ def camera_entry(
         "active_alerts": open_alerts,
         "open_alerts": open_alerts,
         "max_severity": max_severity,
-        "thumbnail_url": f"/api/cameras/{camera.id}/snapshot",
+        "thumbnail_url": f"/api/cameras/{camera.id}/thumbnail",
         # Camera có luồng chạy trong tiến trình này hay không (có rtsp_url).
         "has_worker": bool(camera.rtsp_url and camera.is_active),
     }

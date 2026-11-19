@@ -23,7 +23,7 @@ from config import (
 from database import get_db
 from models import Alert, Camera, Store, User
 from services.alert_service import change_status
-from services.serializers import alert_detail, alert_summary, effective_status
+from services.serializers import alert_detail, alert_summary, effective_status, is_open
 
 router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
@@ -229,7 +229,7 @@ async def acknowledge_alert(
     tại không vỡ. Hoạt động đúng như `resolve`.
     """
     alert, _, _ = await _load(db, alert_id)
-    if alert.is_acknowledged:
+    if not is_open(alert):
         raise HTTPException(400, "Cảnh báo đã được xử lý")
     await change_status(
         db, alert=alert, new_status=STATUS_RESOLVED,

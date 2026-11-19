@@ -14,7 +14,7 @@ from config import OPEN_STATUSES, STATUS_AUTO_CLOSED, STATUS_NEW, config
 from database import AsyncSessionLocal
 from models import Alert, Camera
 from services.alert_service import change_status
-from services.ws_manager import ws_manager
+from services.camera_state import broadcast_camera_status
 
 logger = logging.getLogger(__name__)
 
@@ -35,16 +35,11 @@ async def _scan_offline_cameras() -> int:
                 continue
             cam.is_online = False
             changed += 1
+            cam_id, store_id, last_heartbeat = cam.id, cam.store_id, cam.last_heartbeat
             await db.commit()
             logger.info("📴 Camera %s ngoại tuyến (tín hiệu cuối %.0fs trước)",
-                        cam.id, now - last if last else -1)
-            await ws_manager.broadcast({
-                "type": "camera_status",
-                "camera_id": cam.id,
-                "store_id": cam.store_id,
-                "is_online": False,
-                "last_heartbeat": cam.last_heartbeat,
-            })
+                        cam_id, now - last if last else -1)
+            await broadcast_camera_status(cam_id, store_id, False, last_heartbeat)
     return changed
 
 

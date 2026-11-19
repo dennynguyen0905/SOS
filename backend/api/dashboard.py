@@ -247,7 +247,7 @@ async def get_overview(
             "online": bool(c.is_online),
             "open_alerts": open_per_cam.get(c.id, (0, None))[0],
             "max_severity": open_per_cam.get(c.id, (0, None))[1],
-            "thumbnail_url": f"/api/cameras/{c.id}/snapshot",
+            "thumbnail_url": f"/api/cameras/{c.id}/thumbnail",
             "has_worker": bool(c.rtsp_url and c.is_active),
         }
         for c, s in cam_rows

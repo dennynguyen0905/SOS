@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     hls_output_dir: str = Field(default="./hls_output")
     video_dir: str = Field(default="./videos")
     snapshots_on_alert: int = Field(default=3)
+    # Vẽ bbox lên luồng HLS xem trực tiếp (mã hoá lại, tốn CPU). Mặc định TẮT:
+    # luồng trực tiếp chỉ copy video gốc, bbox chỉ xuất hiện trong ảnh cảnh báo.
+    hls_annotate: bool = Field(default=False)
 
     # ── AI (dùng chung cho mọi camera; model load MỘT lần) ────────────────────
     # Tắt để chạy chỉ phần API/DB (phát triển giao diện, máy không có model).
@@ -212,8 +215,13 @@ STATUS_AUTO_CLOSED = "auto_closed"
 
 # Trạng thái "đang mở" — vào banner đỏ và các số đếm open_*
 OPEN_STATUSES = (STATUS_NEW, STATUS_REVIEWING, STATUS_CONFIRMED)
-# Trạng thái coi như đã xử lý — is_acknowledged dẫn xuất = True
+# Trạng thái "đã có người tiếp nhận" — is_acknowledged dẫn xuất = True, và KHÔNG
+# còn tính vào số "chưa xử lý" (banner, KPI, trạng thái cửa hàng/camera).
+# Nhận xử lý (reviewing) và Xác nhận (confirmed) đã là thao tác của operator nên
+# số đếm giảm ngay; cảnh báo vẫn "mở" (OPEN_STATUSES) để còn bấm "Đã xử lý" và
+# để phát hiện mới của camera gộp vào đúng cảnh báo đó thay vì tạo cảnh báo mới.
 ACKNOWLEDGED_STATUSES = (
+    STATUS_REVIEWING, STATUS_CONFIRMED,
     STATUS_RESOLVED, STATUS_FALSE_ALARM, STATUS_CLOSED, STATUS_AUTO_CLOSED,
 )
 

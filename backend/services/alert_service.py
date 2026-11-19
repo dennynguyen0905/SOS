@@ -122,13 +122,14 @@ async def find_mergeable_alert(
         select(Alert)
         .where(
             Alert.camera_id == camera_id,
-            Alert.is_acknowledged == False,  # noqa: E712
             Alert.timestamp >= cutoff,
         )
         .order_by(desc(Alert.timestamp))
         .limit(1)
     )
     alert = result.scalar_one_or_none()
+    # Cảnh báo mới nhất đã resolved/false_alarm/closed thì không gộp (tạo mới);
+    # còn new/reviewing/confirmed thì gộp, kể cả khi operator đã tiếp nhận.
     if alert and effective_status(alert) not in OPEN_STATUSES:
         return None
     return alert

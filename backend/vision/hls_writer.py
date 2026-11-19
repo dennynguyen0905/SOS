@@ -145,6 +145,18 @@ class HLSWriter:
         ])
         return cmd
 
+    def _input_flags(self) -> list[str]:
+        """Cờ đầu vào theo loại nguồn (file lặp vô hạn đúng tốc độ / RTSP)."""
+        flags: list[str] = []
+        if "://" not in self.rtsp_url:
+            flags += ["-re", "-stream_loop", "-1"]
+        if self.rtsp_url.startswith("rtsp://"):
+            flags += [
+                "-rtsp_transport", "tcp", "-fflags", "nobuffer", "-flags", "low_delay",
+                "-analyzeduration", "1000000", "-probesize", "1000000",
+            ]
+        return flags
+
     async def _monitor_loop(self):
         """Đọc stderr FFmpeg (để pipe không treo) và tự khởi động lại khi crash."""
         restart_delay = 3.0
@@ -176,3 +188,131 @@ class HLSWriter:
                         restart_delay = min(restart_delay * 2, 30)
                 else:
                     break
+
+
+ANNOTATED_FPS = 15
+ANNOTATED_MAX_WIDTH = 1280
+
+
+class AnnotatedHLSWriter(HLSWriter):
+    """
+    Như HLSWriter nhưng VẼ BBOX LÊN HÌNH rồi mã hoá lại (libx264) thay vì copy.
+
+    Đường ống: ffmpeg#1 giải mã nguồn → khung BGR thô qua pipe → `frame_filter`
+    (hàm của worker, vẽ bbox mới nhất của AI) → ffmpeg#2 mã hoá HLS, ghép âm
+    thanh lấy từ chính nguồn. Tốn CPU hơn chế độ copy (giải mã + mã hoá mỗi
+    camera), nên giới hạn 15fps và rộng tối đa 1280px.
+
+    `frame_filter(frame_bgr, out_width) -> frame_bgr` chạy trên event loop nên
+    phải nhẹ (chỉ vẽ). Lỗi trong filter được nuốt để luồng không bị đứt.
+    """
+
+    def __init__(self, rtsp_url: str, output_dir: str, frame_filter=None):
+        super().__init__(rtsp_url, output_dir)
+        self._frame_filter = frame_filter
+        self._proc_in: Optional[asyncio.subprocess.Process] = None
+        self._pump_task: Optional[asyncio.Task] = None
+
+    async def _probe_size(self) -> tuple[int, int]:
+        try:
+            p = await asyncio.create_subprocess_exec(
+                "ffprobe", "-v", "error", "-select_streams", "v:0",
+                "-show_entries", "stream=width,height", "-of", "csv=p=0", self.rtsp_url,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await asyncio.wait_for(p.communicate(), timeout=15)
+            w, h = (int(x) for x in out.decode().strip().split(",")[:2])
+            return w, h
+        except Exception as e:
+            logger.warning("ffprobe không đọc được kích thước (%s) — dùng 1280x720", e)
+            return 1280, 720
+
+    async def _spawn_ffmpeg(self):
+        await self._kill_pipeline()
+        src_w, src_h = await self._probe_size()
+        out_w = min(src_w, ANNOTATED_MAX_WIDTH) // 2 * 2
+        out_h = int(round(src_h * out_w / src_w / 2)) * 2
+        playlist_file = str(self._segment_dir / "stream.m3u8")
+        segment_pattern = str(self._segment_dir / "seg%05d.ts")
+        flags = self._input_flags()
+
+        cmd_in = [
+            "ffmpeg", "-loglevel", "error", *flags, "-i", self.rtsp_url, "-an",
+            "-vf", f"fps={ANNOTATED_FPS},scale={out_w}:{out_h}",
+            "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
+        ]
+        cmd_out = [
+            "ffmpeg", "-loglevel", "warning",
+            "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{out_w}x{out_h}",
+            "-framerate", str(ANNOTATED_FPS), "-i", "pipe:0",
+            *flags, "-i", self.rtsp_url,
+            "-map", "0:v", "-map", "1:a?",
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+            "-crf", "28", "-pix_fmt", "yuv420p",
+            "-g", str(ANNOTATED_FPS * HLS_TIME), "-keyint_min", str(ANNOTATED_FPS * HLS_TIME), "-sc_threshold", "0",
+            "-c:a", "aac", "-b:a", AUDIO_BITRATE, "-ac", "2", "-ar", "44100",
+            "-f", "hls", "-hls_time", str(HLS_TIME), "-hls_list_size", str(HLS_LIST_SIZE),
+            "-hls_flags", "delete_segments+append_list+program_date_time",
+            "-hls_segment_filename", segment_pattern,
+            "-hls_start_number_source", "generic", "-start_number", str(HLS_START_NUMBER),
+            "-y", playlist_file,
+        ]
+        self._proc_in = await asyncio.create_subprocess_exec(
+            *cmd_in, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+        self._proc = await asyncio.create_subprocess_exec(
+            *cmd_out, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.DEVNULL,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        self._pump_task = asyncio.create_task(self._pump(out_w, out_h))
+        logger.info("🎞️  HLS có bbox: %dx%d @%dfps (mã hoá lại libx264)", out_w, out_h, ANNOTATED_FPS)
+
+    async def _pump(self, w: int, h: int):
+        """Đọc khung thô → vẽ bbox → ghi sang ffmpeg mã hoá."""
+        import numpy as np
+
+        size = w * h * 3
+        proc_in, proc_out = self._proc_in, self._proc
+        try:
+            while True:
+                buf = await proc_in.stdout.readexactly(size)
+                frame = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
+                if self._frame_filter is not None:
+                    try:
+                        frame = self._frame_filter(frame, w)
+                    except Exception as e:
+                        logger.debug("frame_filter lỗi: %s", e)
+                proc_out.stdin.write(frame.tobytes())
+                await proc_out.stdin.drain()
+        except asyncio.CancelledError:
+            raise
+        except (asyncio.IncompleteReadError, ConnectionError, BrokenPipeError):
+            pass  # nguồn hết/ngắt hoặc ffmpeg mã hoá đã thoát — monitor sẽ dựng lại
+        finally:
+            for p in (proc_in, proc_out):
+                if p is not None and p.returncode is None:
+                    try:
+                        p.kill()
+                    except ProcessLookupError:
+                        pass
+
+    async def _kill_pipeline(self):
+        if self._pump_task:
+            self._pump_task.cancel()
+            try:
+                await self._pump_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._pump_task = None
+        for p in (self._proc_in, self._proc):
+            if p is not None and p.returncode is None:
+                try:
+                    p.kill()
+                except ProcessLookupError:
+                    pass
+        self._proc_in = None
+
+    async def stop(self):
+        self._running = False
+        await self._kill_pipeline()
+        await super().stop()

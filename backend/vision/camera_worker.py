@@ -30,7 +30,10 @@ from sqlalchemy import select
 from config import BEHAVIOR_SCORES
 from database import AsyncSessionLocal
 from models import Camera
-from vision.hls_writer import HLSWriter
+from services.camera_state import mark_camera_alive
+import unicodedata
+
+from vision.hls_writer import AnnotatedHLSWriter, HLSWriter
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +78,11 @@ class CameraWorker:
         self._fps_frame_count = 0
         self._last_fps_time = time.time()
         self._last_frame_at: Optional[float] = None
+        self._last_heartbeat_at = 0.0
         self._last_raw_frame: Optional[np.ndarray] = None
         self._last_annotated_frame: Optional[np.ndarray] = None
+        # Kết quả phân tích gần nhất, để vẽ bbox lên luồng HLS trực tiếp
+        self._overlay: Optional[dict] = None
 
         # HLS
         self._hls: Optional[HLSWriter] = None
@@ -120,7 +126,11 @@ class CameraWorker:
         os.makedirs(hls_dir, exist_ok=True)
         os.makedirs(os.path.join(self.cfg.snapshot_dir, self.camera_id), exist_ok=True)
 
-        self._hls = HLSWriter(self.rtsp_url, output_dir=hls_dir)
+        if getattr(self.cfg, "hls_annotate", True):
+            # Mã hoá lại + vẽ bbox lên luồng xem trực tiếp (tốn CPU hơn chế độ copy).
+            self._hls = AnnotatedHLSWriter(self.rtsp_url, output_dir=hls_dir, frame_filter=self._overlay_live)
+        else:
+            self._hls = HLSWriter(self.rtsp_url, output_dir=hls_dir)
         await self._hls.start()
 
         self._audio_task = asyncio.create_task(self._audio_capture_loop())
@@ -207,6 +217,15 @@ class CameraWorker:
         self._last_frame_at = time.time()
         self._compute_fps()
 
+        # Nhịp sống: có khung hình mới thì báo camera còn online (tránh tác vụ
+        # nền hạ camera nội bộ xuống ngoại tuyến dù luồng vẫn chạy).
+        if self._last_frame_at - self._last_heartbeat_at >= 10:
+            self._last_heartbeat_at = self._last_frame_at
+            try:
+                await mark_camera_alive(self.camera_id)
+            except Exception as e:
+                logger.warning("Camera %s: không ghi được heartbeat (%s)", self.camera_id, e)
+
         self._analysis_counter += 1
         if self.models is not None and self._analysis_counter % max(1, self.cfg.frame_skip) == 0:
             await self._analyze_and_score(frame)
@@ -291,6 +310,7 @@ class CameraWorker:
 
         annotated = self._draw_annotations(frame, all_dets, context)
         self._last_annotated_frame = annotated
+        self._overlay = {"dets": all_dets, "context": context, "ts": time.time(), "w": frame.shape[1]}
         self._record_evidence(all_dets, annotated, timestamp)
 
         total_score, alert_level, active_events = self._process_detections(all_dets, audio_dets, timestamp)
@@ -520,11 +540,31 @@ class CameraWorker:
     # VẼ ANNOTATION
     # =========================================================================
 
-    def _draw_annotations(self, frame: np.ndarray, detections: list[dict], context: dict) -> np.ndarray:
-        annotated = frame.copy()
+    def _overlay_live(self, frame: np.ndarray, out_w: int) -> np.ndarray:
+        """Vẽ bbox của lần phân tích gần nhất lên khung của luồng HLS (đã thu nhỏ
+        về `out_w`). Kết quả cũ hơn 3 giây thì bỏ — tránh hộp đứng yên sai chỗ."""
+        ov = self._overlay
+        if not ov or time.time() - ov["ts"] > 3.0 or not ov["w"]:
+            return frame
+        return self._draw_annotations(frame, ov["dets"], ov["context"], scale=out_w / ov["w"], copy=False)
+
+    def _draw_annotations(self, frame: np.ndarray, detections: list[dict], context: dict,
+                          scale: float = 1.0, copy: bool = True) -> np.ndarray:
+        """Vẽ bbox/nhãn. `scale`: tỉ lệ từ toạ độ khung phân tích sang khung vẽ;
+        `copy=False` vẽ thẳng lên `frame` (dùng cho luồng trực tiếp)."""
+        annotated = frame.copy() if copy else frame
         font = cv2.FONT_HERSHEY_SIMPLEX
 
+        def sc(box):
+            return tuple(int(v * scale) for v in box)
+
+        def ascii_text(text: str) -> str:
+            # cv2.putText không vẽ được dấu tiếng Việt (ra "????") → bỏ dấu.
+            text = text.replace("đ", "d").replace("Đ", "D")
+            return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+
         def put_label(text, x, y, color, scale=0.5):
+            text = ascii_text(text)
             (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
             y = max(y, th + 6)
             cv2.rectangle(annotated, (x, y - th - 6), (x + tw + 6, y), color, -1)
@@ -537,7 +577,7 @@ class CameraWorker:
 
         for p in context.get("persons", []):
             box = tuple(p["bbox"])
-            x1, y1, x2, y2 = box
+            x1, y1, x2, y2 = sc(box)
             dets = actors.get(box)
             if not dets:
                 cv2.rectangle(annotated, (x1, y1), (x2, y2), (50, 200, 50), 1)
@@ -554,7 +594,7 @@ class CameraWorker:
             if not bbox:
                 continue
             color = (0, 0, 255) if det["behavior"] == "weapon" else (0, 140, 255)
-            x1, y1, x2, y2 = bbox
+            x1, y1, x2, y2 = sc(bbox)
             cv2.rectangle(annotated, (x1, y1), (x2, y2), color, 2)
             text = f"{det['label']} +{_behavior_score(det['behavior'])} {det['confidence']:.0%}"
             put_label(text, x1, y2 + 18 if det.get("person_bbox") == bbox else y1 - 2, color)

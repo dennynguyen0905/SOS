@@ -14,11 +14,11 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user, require_permission
-from config import BEHAVIOR_SCORES, SEVERITY_LABELS, STATUS_RESOLVED, config
+from config import BEHAVIOR_SCORES, OPEN_STATUSES, SEVERITY_LABELS, STATUS_RESOLVED, config
 from database import get_db
 from models import Alert, Camera, Store, User
 from services.alert_service import audit, change_status
@@ -269,8 +269,8 @@ async def camera_heartbeat(
     """
     Nhịp sống cho camera NGOÀI hệ thống (xác thực bằng X-Webhook-Key như webhook).
 
-    Camera nội bộ không dùng endpoint này: worker tự cập nhật `last_heartbeat`
-    mỗi vòng phân tích.
+    Camera nội bộ không dùng endpoint này: worker tự gọi
+    `services.camera_state.mark_camera_alive` định kỳ khi đọc được khung hình.
     """
     camera = await _get_camera(db, camera_id)
     if not x_webhook_key or not camera.webhook_key or \
@@ -283,14 +283,8 @@ async def camera_heartbeat(
     await db.commit()
 
     if was_offline:
-        from services.ws_manager import ws_manager
-        await ws_manager.broadcast({
-            "type": "camera_status",
-            "camera_id": camera.id,
-            "store_id": camera.store_id,
-            "is_online": True,
-            "last_heartbeat": camera.last_heartbeat,
-        })
+        from services.camera_state import broadcast_camera_status
+        await broadcast_camera_status(camera.id, camera.store_id, True, camera.last_heartbeat)
     return {"success": True, "camera_id": camera_id, "last_heartbeat": camera.last_heartbeat}
 
 
@@ -306,7 +300,11 @@ async def acknowledge_all(
     rows = (await db.execute(
         select(Alert).where(
             Alert.camera_id == camera_id,
-            Alert.is_acknowledged == False,  # noqa: E712
+            # Gồm cả reviewing/confirmed: đã tiếp nhận nhưng chưa "Đã xử lý".
+            or_(
+                Alert.is_acknowledged == False,  # noqa: E712
+                Alert.status.in_(OPEN_STATUSES),
+            ),
         )
     )).scalars().all()
 
