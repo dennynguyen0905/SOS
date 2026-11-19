@@ -14,6 +14,8 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from vision.sources import file_input_args, is_local_file, probe_target
+
 logger = logging.getLogger(__name__)
 
 HLS_TIME = 2              # giây mỗi segment (copy, cắt tại keyframe của camera)
@@ -115,20 +117,21 @@ class HLSWriter:
 
     def _build_ffmpeg_cmd(self, playlist_file: str, segment_pattern: str) -> list[str]:
         cmd = ["ffmpeg", "-loglevel", "warning"]
-        if "://" not in self.rtsp_url:
-            # Nguồn là file video cục bộ (demo/test): phát đúng tốc độ thật (-re)
-            # và lặp vô hạn, để file hết không làm luồng HLS dừng.
-            cmd.extend(["-re", "-stream_loop", "-1"])
-        if self.rtsp_url.startswith("rtsp://"):
-            cmd.extend([
-                "-rtsp_transport", "tcp",
-                "-fflags", "nobuffer",
-                "-flags", "low_delay",
-                "-analyzeduration", "1000000",
-                "-probesize", "1000000",
-            ])
+        if is_local_file(self.rtsp_url):
+            # Nguồn là file video cục bộ (demo/test): phát đúng tốc độ thật (-re),
+            # nhiều file thì nối tiếp, lặp vô hạn để hết file không làm luồng HLS dừng.
+            cmd.extend(file_input_args(self.rtsp_url))
+        else:
+            if self.rtsp_url.startswith("rtsp://"):
+                cmd.extend([
+                    "-rtsp_transport", "tcp",
+                    "-fflags", "nobuffer",
+                    "-flags", "low_delay",
+                    "-analyzeduration", "1000000",
+                    "-probesize", "1000000",
+                ])
+            cmd.extend(["-i", self.rtsp_url])
         cmd.extend([
-            "-i", self.rtsp_url,
             "-c:v", "copy",
             "-c:a", "aac",
             "-b:a", AUDIO_BITRATE,
@@ -145,17 +148,17 @@ class HLSWriter:
         ])
         return cmd
 
-    def _input_flags(self) -> list[str]:
-        """Cờ đầu vào theo loại nguồn (file lặp vô hạn đúng tốc độ / RTSP)."""
+    def _input_args(self) -> list[str]:
+        """Cờ + `-i` theo loại nguồn (file: lặp vô hạn đúng tốc độ, nhiều file nối tiếp; RTSP)."""
+        if is_local_file(self.rtsp_url):
+            return file_input_args(self.rtsp_url)
         flags: list[str] = []
-        if "://" not in self.rtsp_url:
-            flags += ["-re", "-stream_loop", "-1"]
         if self.rtsp_url.startswith("rtsp://"):
             flags += [
                 "-rtsp_transport", "tcp", "-fflags", "nobuffer", "-flags", "low_delay",
                 "-analyzeduration", "1000000", "-probesize", "1000000",
             ]
-        return flags
+        return flags + ["-i", self.rtsp_url]
 
     async def _monitor_loop(self):
         """Đọc stderr FFmpeg (để pipe không treo) và tự khởi động lại khi crash."""
@@ -217,7 +220,7 @@ class AnnotatedHLSWriter(HLSWriter):
         try:
             p = await asyncio.create_subprocess_exec(
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
-                "-show_entries", "stream=width,height", "-of", "csv=p=0", self.rtsp_url,
+                "-show_entries", "stream=width,height", "-of", "csv=p=0", probe_target(self.rtsp_url),
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             )
             out, _ = await asyncio.wait_for(p.communicate(), timeout=15)
@@ -234,10 +237,10 @@ class AnnotatedHLSWriter(HLSWriter):
         out_h = int(round(src_h * out_w / src_w / 2)) * 2
         playlist_file = str(self._segment_dir / "stream.m3u8")
         segment_pattern = str(self._segment_dir / "seg%05d.ts")
-        flags = self._input_flags()
+        src = self._input_args()
 
         cmd_in = [
-            "ffmpeg", "-loglevel", "error", *flags, "-i", self.rtsp_url, "-an",
+            "ffmpeg", "-loglevel", "error", *src, "-an",
             "-vf", f"fps={ANNOTATED_FPS},scale={out_w}:{out_h}",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "pipe:1",
         ]
@@ -245,7 +248,7 @@ class AnnotatedHLSWriter(HLSWriter):
             "ffmpeg", "-loglevel", "warning",
             "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{out_w}x{out_h}",
             "-framerate", str(ANNOTATED_FPS), "-i", "pipe:0",
-            *flags, "-i", self.rtsp_url,
+            *src,
             "-map", "0:v", "-map", "1:a?",
             "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
             "-crf", "28", "-pix_fmt", "yuv420p",

@@ -34,6 +34,7 @@ from services.camera_state import mark_camera_alive
 import unicodedata
 
 from vision.hls_writer import AnnotatedHLSWriter, HLSWriter
+from vision.sources import file_input_args, is_local_file, split_sources
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +73,7 @@ class CameraWorker:
 
         # Capture RTSP
         self._cap: Optional[cv2.VideoCapture] = None
+        self._source_idx = 0  # nhiều file video: file đang đọc
         self._frame_count = 0
         self._analysis_counter = 0
         self._fps = 0.0
@@ -232,7 +234,14 @@ class CameraWorker:
         loop = asyncio.get_event_loop()
         ret, frame = await loop.run_in_executor(None, self._cap.read)
         if not ret or frame is None:
-            logger.warning("Camera %s: mất frame RTSP, thử kết nối lại", self.camera_id)
+            if len(split_sources(self.rtsp_url)) > 1:
+                # Hết file → sang file kế tiếp (vòng lại file đầu sau file cuối).
+                self._source_idx += 1
+                logger.info("Camera %s: chuyển sang video %d/%d", self.camera_id,
+                            self._source_idx % len(split_sources(self.rtsp_url)) + 1,
+                            len(split_sources(self.rtsp_url)))
+            else:
+                logger.warning("Camera %s: mất frame RTSP, thử kết nối lại", self.camera_id)
             self._release_capture()
             await asyncio.sleep(0.5)
             return
@@ -260,8 +269,11 @@ class CameraWorker:
     async def _reconnect(self):
         loop = asyncio.get_event_loop()
         try:
+            # Nhiều file: mở file hiện tại trong danh sách (hết file thì _tick tăng chỉ số).
+            sources = split_sources(self.rtsp_url) or [self.rtsp_url]
+            source = sources[self._source_idx % len(sources)]
             cap = await loop.run_in_executor(
-                None, lambda: cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
+                None, lambda: cv2.VideoCapture(source, cv2.CAP_FFMPEG)
             )
             if cap.isOpened():
                 cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -828,12 +840,14 @@ class CameraWorker:
             try:
                 if self._audio_process is None:
                     cmd = ["ffmpeg", "-y", "-nostdin"]
-                    if "://" not in self.rtsp_url:
-                        # File video cục bộ (demo): phát đúng tốc độ thật, lặp vô hạn.
-                        cmd += ["-re", "-stream_loop", "-1"]
-                    elif self.rtsp_url.startswith("rtsp://"):
-                        cmd += ["-rtsp_transport", "tcp"]
-                    cmd += ["-i", self.rtsp_url, "-vn", "-f", "f32le", "-ac", "1", "-ar", "32000", "pipe:1"]
+                    if is_local_file(self.rtsp_url):
+                        # File video cục bộ (demo): đúng tốc độ thật, nhiều file nối tiếp, lặp vô hạn.
+                        cmd += file_input_args(self.rtsp_url)
+                    else:
+                        if self.rtsp_url.startswith("rtsp://"):
+                            cmd += ["-rtsp_transport", "tcp"]
+                        cmd += ["-i", self.rtsp_url]
+                    cmd += ["-vn", "-f", "f32le", "-ac", "1", "-ar", "32000", "pipe:1"]
                     self._audio_process = await asyncio.create_subprocess_exec(
                         *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
                     )

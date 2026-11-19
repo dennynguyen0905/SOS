@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import AppLayout from './layout/AppLayout'
+import DemoBanner from './components/DemoBanner'
 import Login from './pages/Login'
 import Overview from './pages/Overview'
 import Stores from './pages/Stores'
@@ -8,6 +9,8 @@ import CameraPage from './pages/Camera'
 
 export default function App() {
   return (
+    <>
+    <DemoBanner />
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route element={<AppLayout />}>
@@ -21,5 +24,6 @@ export default function App() {
         <Route path="*" element={<Navigate to="/" replace />} />
       </Route>
     </Routes>
+    </>
   )
 }
