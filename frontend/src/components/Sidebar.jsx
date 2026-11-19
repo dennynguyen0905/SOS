@@ -76,11 +76,7 @@ export default function Sidebar({ openAlertCount = 0 }) {
       padding: '24px 16px', display: 'flex', flexDirection: 'column', gap: 28, minHeight: '100vh',
     }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 8px' }}>
-        <div style={{ width: 40, height: 40, borderRadius: 12, background: 'var(--danger-button)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z" /><path d="M12 8v5M12 16v.01" />
-          </svg>
-        </div>
+        <img src="/logo.png" alt="Logo" width="44" height="44" style={{ flex: '0 0 auto', borderRadius: '50%' }} />
         <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
           <span style={{ fontSize: 17, fontWeight: 700, color: '#FFFFFF' }}>SOS Monitor</span>
           <span style={{ fontSize: 12, color: 'var(--sidebar-text-muted)' }}>Trung tâm chỉ huy</span>

@@ -39,11 +39,7 @@ export default function Login() {
         width: 380, padding: 32, display: 'flex', flexDirection: 'column', gap: 18,
       }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <div style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--danger-button)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 3l8 3v6c0 4.5-3.2 8-8 9-4.8-1-8-4.5-8-9V6l8-3z" /><path d="M12 8v5M12 16v.01" />
-            </svg>
-          </div>
+          <img src="/logo.png" alt="Logo" width="52" height="52" style={{ flex: '0 0 auto', borderRadius: '50%' }} />
           <div>
             <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>SOS Monitor</h1>
             <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Trung tâm chỉ huy</span>
