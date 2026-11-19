@@ -93,6 +93,8 @@ export const api = {
   // ── Cửa hàng ──────────────────────────────────────────────────────────────
   stores: (params) => request(`/api/stores${qs(params)}`),
   store: (id) => request(`/api/stores/${id}`),
+  updateStore: (id, body) =>
+    request(`/api/stores/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
 
   // ── Camera ────────────────────────────────────────────────────────────────
   cameras: (params) => request(`/api/cameras${qs(params)}`),

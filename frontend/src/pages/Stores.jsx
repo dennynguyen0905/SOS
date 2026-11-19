@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { FilterChip } from '../components/Common'
 import StatusBadge from '../components/StatusBadge'
 
@@ -12,6 +13,8 @@ const STATUS_FILTERS = [
 ]
 
 export default function Stores() {
+  const navigate = useNavigate()
+  const canEdit = useAuth().hasPermission('manage_stores')
   const [res, setRes] = useState(null)
   const [allAreas, setAllAreas] = useState([])
   const [area, setArea] = useState('')
@@ -100,7 +103,18 @@ export default function Stores() {
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 21h18M5 21V8l7-4 7 4v13M9 21v-6h6v6" /></svg>
                   </div>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-                    <span style={{ fontSize: 15, fontWeight: 600 }}>{s.name}</span>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 600 }}>
+                      {s.name}
+                      {canEdit && (
+                        <button
+                          type="button" aria-label={`Sửa ${s.name}`} title="Sửa thông tin"
+                          onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigate(`/stores/${s.id}?edit=1`) }}
+                          style={{ border: 0, background: 'transparent', cursor: 'pointer', padding: 4, display: 'inline-flex', color: 'var(--text-secondary)' }}
+                        >
+                          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4 12.5-12.5z" /></svg>
+                        </button>
+                      )}
+                    </span>
                     <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Khu vực: {s.area || '—'}</span>
                   </div>
                 </div>

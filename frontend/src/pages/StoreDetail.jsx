@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
+import { useAuth } from '../auth/AuthContext'
 import { Breadcrumb } from '../components/Common'
 import CameraTile from '../components/CameraTile'
 import AlertRow from '../components/AlertRow'
@@ -11,7 +12,8 @@ export default function StoreDetail() {
   const { id } = useParams()
   const [store, setStore] = useState(null)
   const [alerts, setAlerts] = useState(null)
-  const [tab, setTab] = useState('Camera')
+  const [searchParams] = useSearchParams()
+  const [tab, setTab] = useState(searchParams.get('edit') === '1' ? 'Thông tin' : 'Camera')
   const [error, setError] = useState(null)
 
   useEffect(() => {
@@ -81,16 +83,109 @@ export default function StoreDetail() {
       )}
 
       {tab === 'Thông tin' && (
-        <section className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 460 }}>
-          <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Thông tin</h2>
-          <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px 16px', fontSize: 14 }}>
-            <dt style={{ color: 'var(--text-secondary)' }}>Khu vực</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.area || '—'}</dd>
-            <dt style={{ color: 'var(--text-secondary)' }}>Địa chỉ</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.address || '—'}</dd>
-            <dt style={{ color: 'var(--text-secondary)' }}>Liên hệ</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.phone || '—'}</dd>
-          </dl>
-        </section>
+        <StoreInfo store={store} onSaved={setStore} startEditing={searchParams.get('edit') === '1'} />
       )}
     </>
+  )
+}
+
+const LABEL_STYLE = { display: 'flex', flexDirection: 'column', gap: 6, fontSize: 13, fontWeight: 600, color: '#475569' }
+
+// Khối "Thông tin" của cửa hàng: xem + (nếu có quyền manage_stores) sửa inline.
+function StoreInfo({ store, onSaved, startEditing }) {
+  const { hasPermission } = useAuth()
+  const canEdit = hasPermission('manage_stores')
+  const [editing, setEditing] = useState(startEditing && canEdit)
+  const [form, setForm] = useState({ name: '', area: '', address: '', phone: '' })
+  const [saving, setSaving] = useState(false)
+  const [saveError, setSaveError] = useState(null)
+
+  const startEdit = () => {
+    setForm({ name: store.name || '', area: store.area || '', address: store.address || '', phone: store.phone || '' })
+    setSaveError(null)
+    setEditing(true)
+  }
+
+  // Mở sẵn chế độ sửa khi vào từ /stores/{id}?edit=1
+  useEffect(() => {
+    if (startEditing && canEdit) startEdit()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const set = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }))
+
+  const save = async (e) => {
+    e.preventDefault()
+    const name = form.name.trim()
+    if (!name) { setSaveError('Tên cửa hàng không được để trống'); return }
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await api.updateStore(store.id, {
+        name,
+        area: form.area.trim() || null,
+        address: form.address.trim() || null,
+        phone: form.phone.trim() || null,
+      })
+      onSaved(await api.store(store.id))
+      setEditing(false)
+    } catch (err) {
+      setSaveError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 12, maxWidth: 460 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <h2 style={{ margin: 0, fontSize: 16, fontWeight: 700 }}>Thông tin</h2>
+        {canEdit && !editing && (
+          <button type="button" className="btn" onClick={startEdit} style={{
+            minHeight: 36, padding: '0 16px', border: '1px solid var(--border-field)', background: 'var(--bg-card)', color: 'var(--text-primary)',
+          }}>Sửa</button>
+        )}
+      </div>
+
+      {!editing ? (
+        <dl style={{ margin: 0, display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px 16px', fontSize: 14 }}>
+          <dt style={{ color: 'var(--text-secondary)' }}>Tên</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.name}</dd>
+          <dt style={{ color: 'var(--text-secondary)' }}>Khu vực</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.area || '—'}</dd>
+          <dt style={{ color: 'var(--text-secondary)' }}>Địa chỉ</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.address || '—'}</dd>
+          <dt style={{ color: 'var(--text-secondary)' }}>Liên hệ</dt><dd style={{ margin: 0, fontWeight: 600 }}>{store.phone || '—'}</dd>
+        </dl>
+      ) : (
+        <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <label style={LABEL_STYLE}>
+            Tên cửa hàng
+            <input className="field" value={form.name} onChange={set('name')} maxLength={200} autoFocus required />
+          </label>
+          <label style={LABEL_STYLE}>
+            Khu vực
+            <input className="field" value={form.area} onChange={set('area')} maxLength={100} />
+          </label>
+          <label style={LABEL_STYLE}>
+            Địa chỉ
+            <input className="field" value={form.address} onChange={set('address')} maxLength={500} />
+          </label>
+          <label style={LABEL_STYLE}>
+            Số điện thoại
+            <input className="field" type="tel" value={form.phone} onChange={set('phone')} maxLength={50} />
+          </label>
+
+          {saveError && <span style={{ color: 'var(--danger-text)', fontSize: 13 }}>{saveError}</span>}
+
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="submit" disabled={saving} className="btn" style={{
+              minHeight: 40, padding: '0 20px', border: 0, background: 'var(--action)', color: '#FFFFFF',
+            }}>{saving ? 'Đang lưu…' : 'Lưu'}</button>
+            <button type="button" disabled={saving} className="btn" onClick={() => setEditing(false)} style={{
+              minHeight: 40, padding: '0 20px', border: '1px solid var(--border-field)', background: 'var(--bg-card)', color: 'var(--text-primary)',
+            }}>Huỷ</button>
+          </div>
+        </form>
+      )}
+    </section>
   )
 }
 
