@@ -9,6 +9,8 @@ __pycache__/
 node_modules/
 dist/
 dist-ssr/
+dist-new/
+dist-old/
 
 # Model AI weights
 *.pth
@@ -16,8 +18,7 @@ dist-ssr/
 *.onnx
 *.engine
 *.weights
-SOS-Camera/backend/models/
-sosalert/backend/models/
+backend/models/
 
 # Video mẫu / ghi hình thử
 *.mp4
