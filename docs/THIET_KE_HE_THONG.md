@@ -1,14 +1,16 @@
 > **Tài liệu thiết kế gốc (trước 18/11/2026)** — mô tả kiến trúc 2 service `SOS-Camera` + `SOS-Monitor` + Redis, nay đã gộp thành một app (xem `README.md` ở gốc repo). Phần mô tả tính năng, thang điểm, nghiệp vụ vẫn dùng tham khảo được; phần kiến trúc/cổng/thư mục đã lỗi thời.
 
 # 🚨 TÀI LIỆU THIẾT KẾ HỆ THỐNG & MÔ TẢ TÍNH NĂNG SOSALERT
+
 ## Hệ Thống Phát Hiện & Cảnh Báo Hành Vi Cướp Ngân Hàng (Bank Robbery Detection System)
 
 ---
 
 ## MỤC LỤC
+
 1. [Giới Thiệu Tổng Quan Hệ Thống](#1-giới-thiệu-tổng-quan-hệ-thống)
 2. [Kiến Trúc Tổng Thể Hệ Thống (Architecture Design)](#2-kiến-trúc-tổng-thể-hệ-thống-architecture-design)
-3. [Mô Tả Chi Tiết Các Phân Hệ & Module](#3-mô-tả-chi-tiết-các-phân-hệ--module)
+3. [Mô Tả Chi Tiết Các Phân Hệ &amp; Module](#3-mô-tả-chi-tiết-các-phân-hệ--module)
    - 3.1. Phân hệ Edge AI Camera (`SOS-Camera`)
    - 3.2. Phân hệ Trung tâm Chỉ huy Giám sát (`SOS-Monitor`)
 4. [Mô Tả Chi Tiết Các Tính Năng Hệ Thống (System Features)](#4-mô-tả-chi-tiết-các-tính-năng-hệ-thống-system-features)
@@ -18,23 +20,26 @@
    - 4.4. Nhóm tính năng Truyền dẫn Video Thời gian thực & Bảo mật Luồng
    - 4.5. Nhóm tính năng Giám sát Tập trung & Bản đồ Số GIS
    - 4.6. Nhóm tính năng Quản trị Thiết bị, Người dùng & Phân quyền (RBAC)
-5. [Thang Điểm Hành Vi & Ma Trận Cảnh Báo (Scoring Engine)](#5-thang-điểm-hành-vi--ma-trận-cảnh-báo-scoring-engine)
+5. [Thang Điểm Hành Vi &amp; Ma Trận Cảnh Báo (Scoring Engine)](#5-thang-điểm-hành-vi--ma-trận-cảnh-báo-scoring-engine)
 6. [Thiết Kế Cơ Sở Dữ Liệu (Database Design)](#6-thiết-kế-cơ-sở-dữ-liệu-database-design)
-7. [Đặc Tả Giao Diện Lập Trình (API & Webhook Specification)](#7-đặc-tả-giao-diện-lập-trình-api--webhook-specification)
+7. [Đặc Tả Giao Diện Lập Trình (API &amp; Webhook Specification)](#7-đặc-tả-giao-diện-lập-trình-api--webhook-specification)
 8. [Quy Trình Hoạt Động Thời Gian Thực (Sequence Flow)](#8-quy-trình-hoạt-động-thời-gian-thực-sequence-flow)
-9. [Cấu Hình & Triển Khai Hệ Thống (Deployment & Configuration)](#9-cấu-hình--triển-khai-hệ-thống-deployment--configuration)
+9. [Cấu Hình &amp; Triển Khai Hệ Thống (Deployment &amp; Configuration)](#9-cấu-hình--triển-khai-hệ-thống-deployment--configuration)
 
 ---
 
 ## 1. Giới Thiệu Tổng Quan Hệ Thống
 
 ### 1.1. Bối cảnh & Mục tiêu
+
 Các vụ cướp ngân hàng, tiệm vàng, tổ chức tài chính thường diễn ra rất nhanh và bất ngờ. Các hệ thống an ninh truyền thống (nút bấm khẩn cấp dưới bàn, camera CCTV chỉ ghi hình thụ động) bộc lộ nhiều hạn chế:
+
 - Nhân viên hoảng loạn hoặc bị uy hiếp, không thể bấm chuông báo động.
 - Lực lượng an ninh/cảnh sát tiếp nhận thông tin chậm trễ, thiếu bằng chứng hình ảnh trực quan tại hiện trường.
 - Băng thông mạng bị nghẽn nếu liên tục truyền tải toàn bộ luồng video HD/4K từ hàng trăm chi nhánh về trung tâm.
 
 **SOSAlert** được thiết kế để giải quyết triệt để bài toán trên thông qua mô hình **Edge AI kết hợp Trung tâm chỉ huy thông minh (Command Center)**:
+
 - **Tự động nhận diện thời gian thực:** Kết hợp đa phương thức (Multi-modal) gồm nhận diện đối tượng (vũ khí súng/dao, ba lô + bịt mặt), ước lượng tư thế người (MediaPipe Pose: giơ tay hàng, cúi rạp sợ hãi, đánh nhau) và nhận dạng âm thanh (tiếng súng nổ, kính vỡ, la hét).
 - **Chấm điểm hành vi (Behavior Scoring Engine):** Tích lũy điểm số bất thường theo cửa sổ thời gian, chống báo động giả và kích hoạt cảnh báo tức thời khi phát hiện hung khí.
 - **Bảo mật luồng video theo cơ chế Zero-Trust:** Bình thường luồng RTSP chỉ xử lý cục bộ tại Camera Edge; khi xảy ra sự cố, hệ thống sinh **Stream Token có thời hạn (TTL)** kèm ảnh chụp hiện trường để gửi về Trung tâm giám sát mở luồng HLS/WebRTC trực tiếp.
@@ -55,7 +60,7 @@ flowchart TD
     subgraph EDGE_NODE ["Phân Hệ SOS-Camera (Edge Processing - Port 8001 / 5173)"]
         SM["Stream Manager\n(OpenCV RTSP Ingest, MJPEG Proxy)"]
         HLS_SVC["HLS Manager\n(FFmpeg Transmuxing: .m3u8 & .ts)"]
-        
+      
         subgraph AI_PIPELINE ["AI Multi-Modal Engine"]
             WD["Weapon Detector\n(Model riêng YOLOX / YOLOv8 Súng & Dao)"]
             YOLO["YOLOX Object Detector\n(Người, Ba lô, Hung khí COCO)"]
@@ -74,7 +79,7 @@ flowchart TD
         WS_HUB["WebSocket Broadcast Hub\n(/ws/alerts to Active Operators)"]
         DB[(PostgreSQL Database\nusers, cameras, alerts, audit_logs)]
         SNAP_DIR["Lưu trữ Snapshots Bằng chứng"]
-        
+      
         subgraph MONITOR_FE ["SOS-Monitor Frontend (React + Vite + MapLibre GL)"]
             DASH["Dashboard Thống kê Số liệu & Tỉ lệ cảnh báo"]
             GIS_MAP["Bản đồ GIS Thời gian thực (MapLibre GL)\nĐịnh vị chi nhánh, nhấp nháy đỏ khi có cướp"]
@@ -107,7 +112,9 @@ flowchart TD
 ## 3. Mô Tả Chi Tiết Các Phân Hệ & Module
 
 ### 3.1. Phân hệ Edge AI Camera (`SOS-Camera`)
+
 Phân hệ chạy trực tiếp tại thiết bị biên (Edge Device / NVR Server / Mini PC tại chi nhánh ngân hàng):
+
 - **FastAPI Core (`main.py`):** Cung cấp các RESTful API quản lý trạng thái, stream info, trigger nút bấm vật lý, endpoint HLS playlist (`.m3u8`), các phân đoạn video (`.ts`), snapshot JPEG và WebSocket push dữ liệu phát hiện khung hình thời gian thực.
 - **Stream Manager (`stream_manager.py`):** Thu nhận luồng RTSP bằng OpenCV không tạo độ trễ tích lũy, quản lý bộ đệm frame chia sẻ giữa AI engine và các client, phát hành và kiểm tra `StreamToken` (bảo vệ bằng thuật toán HMAC-SHA256).
 - **HLS Manager (`hls_manager.py`):** Khởi chạy tiến trình nền `ffmpeg` để phân mảnh luồng RTSP thành định dạng HLS (HTTP Live Streaming) chuẩn H.264 / AAC, tương thích hoàn toàn với trình duyệt web HTML5 hiện đại qua `hls.js`.
@@ -121,7 +128,9 @@ Phân hệ chạy trực tiếp tại thiết bị biên (Edge Device / NVR Serv
 - **Camera Frontend (`SOS-Camera/frontend`):** Giao diện React hiển thị luồng video HLS thời gian thực với lớp phủ Canvas vẽ khung Bounding Box của YOLOX, hộp điều khiển giả lập âm thanh và kích hoạt cảnh báo thử nghiệm.
 
 ### 3.2. Phân hệ Trung tâm Chỉ huy Giám sát (`SOS-Monitor`)
+
 Phân hệ máy chủ đặt tại trụ sở chính của ngân hàng hoặc Trung tâm chỉ huy an ninh/cảnh sát:
+
 - **FastAPI Core (`main.py`):** Tiếp nhận Webhook từ tất cả các camera Edge trong mạng lưới, cung cấp API quản lý người dùng, camera, dữ liệu cảnh báo, thống kê và kênh WebSocket đa kênh cho các giám sát viên.
 - **Cơ sở dữ liệu Quan hệ (`models.py`, `database.py`):** Sử dụng PostgreSQL với cơ chế bất đồng bộ SQLAlchemy (asyncpg) để lưu trữ thông tin thiết bị, người dùng, lịch sử cảnh báo, đường dẫn snapshot và nhật ký thao tác (Audit Logs).
 - **Hệ thống Phân quyền RBAC (`auth.py`):** Xác thực qua chuẩn JWT (JSON Web Token), mã hóa mật khẩu bcrypt, phân cấp 4 nhóm quyền: `super_admin`, `admin`, `operator`, `viewer`.
@@ -166,6 +175,7 @@ mindmap
 ```
 
 ### 4.1. Nhóm tính năng AI & Thị giác máy tính
+
 1. **Phát hiện vũ khí tự động (Dedicated Weapon Detection - Tier 0):**
    - Chạy song song độc lập với luồng nhận diện thông thường.
    - Nhận diện tức thì súng ngắn, súng trường, dao găm với độ nhạy cao (`conf_threshold` 0.25).
@@ -185,6 +195,7 @@ mindmap
    - Cung cấp API endpoint `/api/physical-button/trigger` cho phép nút bấm vật lý dưới quầy giao dịch tích hợp trực tiếp, kích hoạt báo động cấp độ cướp (10 điểm) ngay lập tức.
 
 ### 4.2. Nhóm tính năng Đánh giá Hành vi & Chấm điểm Bất thường
+
 1. **Bộ đệm cửa sổ trượt (Rolling Time Window):**
    - Trong điều kiện bình thường, các sự kiện hành vi được lưu trong Redis với dấu thời gian (`timestamp`).
    - Các hành vi quá hạn (mặc định sau 15 phút) sẽ tự động bị loại bỏ khỏi tổng điểm nếu không có thêm hành vi nguy hiểm mới.
@@ -196,6 +207,7 @@ mindmap
    - Khi cán bộ giám sát tại Trung tâm nhấn "Giải quyết" (Resolve Alert), hệ thống gửi lệnh về camera để reset toàn bộ điểm số về 0 và thu hồi token stream, đưa hệ thống về trạng thái sẵn sàng cho phiên tiếp theo.
 
 ### 4.3. Nhóm tính năng Quản lý Cảnh báo & Vòng đời Sự cố
+
 1. **Phân loại cấp độ cảnh báo đa tầng:**
    - **Bình thường (`normal`):** Dưới 8 điểm.
    - **Cảnh báo chú ý (`attention`):** Từ 8 đến 9 điểm. Gửi thông báo nhắc nhở giám sát viên theo dõi sát camera.
@@ -208,6 +220,7 @@ mindmap
    - Mã hóa dạng Base64 truyền trực tiếp trong payload Webhook giúp Trung tâm lưu trữ ngay cả khi đường truyền video trực tiếp bị ngắt.
 
 ### 4.4. Nhóm tính năng Truyền dẫn Video Thời gian thực & Bảo mật Luồng
+
 1. **Truyền dẫn HLS độ trễ thấp (Low-latency HLS):**
    - FFmpeg chia nhỏ luồng video thành các đoạn 1 giây (`.ts`) cùng danh sách playlist (`.m3u8`), cho phép phát mượt mà trên tất cả trình duyệt hiện đại (Chrome, Edge, Firefox, Safari) mà không cần cài plugin bên ngoài.
 2. **Bảo mật Zero-Trust Stream Access Token:**
@@ -219,6 +232,7 @@ mindmap
    - Canvas trên frontend tự động scale và vẽ khung màu nhận diện (Màu đỏ cho vũ khí, màu vàng cho người tình nghi, màu xanh cho nhân viên).
 
 ### 4.5. Nhóm tính năng Giám sát Tập trung & Bản đồ Số GIS
+
 1. **Bản đồ số tương tác (MapLibre GL Integration):**
    - Hiển thị vị trí trực quan của hàng trăm điểm giao dịch trên nền bản đồ số độ phân giải cao.
    - Điểm đánh dấu (Marker) phân loại theo loại hình (🏦 Ngân hàng, 🏪 Tiệm vàng) và trạng thái kết nối (🟢 Online, ⚫ Offline).
@@ -232,6 +246,7 @@ mindmap
    - **Giải quyết (Resolve):** Nhập kết luận xử lý vụ việc, đóng sự cố, hệ thống tự động gọi API đồng bộ để xóa trạng thái báo động tại Camera Edge.
 
 ### 4.6. Nhóm tính năng Quản trị Thiết bị, Người dùng & Phân quyền (RBAC)
+
 1. **Quản trị Thiết bị Camera:**
    - Thêm mới, chỉnh sửa thông tin vị trí địa lý (Kinh độ, vĩ độ), tên chi nhánh, luồng RTSP và URL API camera.
    - Mỗi camera được cấp một `Webhook Key` độc nhất; hỗ trợ tính năng tạo lại khóa mới (`Regenerate Key`) khi cần bảo mật.
@@ -249,17 +264,17 @@ mindmap
 
 ### 5.1. Bảng Trọng Số Hành Vi (Behavior Matrix)
 
-| STT | Mã hành vi (`behavior`) | Nhãn hành vi | Điểm số (`score`) | Nguồn phân tích | Kích hoạt cướp tức thì? |
-|:---:|:---|:---|:---:|:---:|:---:|
-| 1 | `weapon` | Xuất hiện vũ khí (Súng / Dao / Mã tấu) | **10** | Hình ảnh (Model riêng) | **CÓ (Tức thì)** |
-| 2 | `physical_button` | Bấm nút khẩn cấp vật lý tại quầy | **10** | Tín hiệu phần cứng | **CÓ (Tức thì)** |
-| 3 | `threat_fight` | Hành vi đe dọa, xô xát, ẩu đả | **3** | Hình ảnh (MediaPipe Pose) | Không |
-| 4 | `hands_up` | Nạn nhân/Nhân viên giơ hai tay đầu hàng | **3** | Hình ảnh (MediaPipe Pose) | Không |
-| 5 | `gunshot` | Tiếng súng nổ | **3** | Âm thanh (PANNs CNN14) | Không |
-| 6 | `mask_backpack` | Đeo ba lô to kết hợp che kín mặt | **2** | Hình ảnh (YOLOX) | Không |
-| 7 | `fear_crouch` | Người cúi rạp, ngồi bệt sợ hãi | **2** | Hình ảnh (MediaPipe Pose) | Không |
-| 8 | `glass_break` | Tiếng đập phá, kính vỡ | **1** | Âm thanh (PANNs CNN14) | Không |
-| 9 | `screaming` | Tiếng la hét lớn, kêu cứu hoảng loạn | **1** | Âm thanh (PANNs CNN14) | Không |
+| STT | Mã hành vi (`behavior`) | Nhãn hành vi                                  | Điểm số (`score`) |     Nguồn phân tích     | Kích hoạt cướp tức thì? |
+| :-: | :-------------------------- | :---------------------------------------------- | :--------------------: | :-------------------------: | :---------------------------: |
+|  1  | `weapon`                  | Xuất hiện vũ khí (Súng / Dao / Mã tấu)   |      **10**      |  Hình ảnh (Model riêng)  |   **CÓ (Tức thì)**   |
+|  2  | `physical_button`         | Bấm nút khẩn cấp vật lý tại quầy        |      **10**      |   Tín hiệu phần cứng   |   **CÓ (Tức thì)**   |
+|  3  | `threat_fight`            | Hành vi đe dọa, xô xát, ẩu đả           |      **3**      | Hình ảnh (MediaPipe Pose) |            Không            |
+|  4  | `hands_up`                | Nạn nhân/Nhân viên giơ hai tay đầu hàng |      **3**      | Hình ảnh (MediaPipe Pose) |            Không            |
+|  5  | `gunshot`                 | Tiếng súng nổ                                |      **3**      |   Âm thanh (PANNs CNN14)   |            Không            |
+|  6  | `mask_backpack`           | Đeo ba lô to kết hợp che kín mặt          |      **2**      |     Hình ảnh (YOLOX)     |            Không            |
+|  7  | `fear_crouch`             | Người cúi rạp, ngồi bệt sợ hãi          |      **2**      | Hình ảnh (MediaPipe Pose) |            Không            |
+|  8  | `glass_break`             | Tiếng đập phá, kính vỡ                    |      **1**      |   Âm thanh (PANNs CNN14)   |            Không            |
+|  9  | `screaming`               | Tiếng la hét lớn, kêu cứu hoảng loạn     |      **1**      |   Âm thanh (PANNs CNN14)   |            Không            |
 
 ### 5.2. Ngưỡng Cảnh Báo & Hành Động Kích Hoạt
 
@@ -361,41 +376,42 @@ erDiagram
 
 ### 7.1. Danh mục API Phân hệ SOS-Camera (Port 8001)
 
-| Method | Endpoint | Quyền / Xác thực | Mô tả chức năng |
-|:---|:---|:---|:---|
-| `GET` | `/api/health` | Public | Kiểm tra tình trạng dịch vụ Edge AI |
-| `GET` | `/api/config` | Public | Xem cấu hình ngưỡng điểm và cài đặt camera |
-| `GET` | `/api/status` | Public | Lấy trạng thái luồng video, FPS và điểm số hiện tại |
-| `GET` | `/api/stream/snapshot` | Public | Chụp một khung hình JPEG kèm Bounding Box |
-| `GET` | `/api/stream/info` | Public | Trả về URL HLS và trạng thái xác thực xem cục bộ |
-| `GET` | `/api/stream/hls/playlist.m3u8`| Query `token` | Cung cấp file playlist phát luồng HLS |
-| `GET` | `/api/stream/hls/{segment}` | Query `token` | Cung cấp các phân đoạn video định dạng `.ts` |
-| `GET` | `/api/stream/token` | Query `key` | Cấp token xem luồng video dựa trên quyền |
-| `POST`| `/api/alerts/{id}/resolve` | Internal / Monitor | Giải tỏa cảnh báo, tắt phiên chấm điểm và thu hồi token |
-| `POST`| `/api/physical-button/trigger`| Public | Nhận tín hiệu kích hoạt từ nút bấm khẩn cấp vật lý |
-| `WS`  | `/ws/detection` | WebSocket | Kênh phát liên tục tọa độ phát hiện đối tượng |
+| Method   | Endpoint                          | Quyền / Xác thực | Mô tả chức năng                                                |
+| :------- | :-------------------------------- | :------------------ | :----------------------------------------------------------------- |
+| `GET`  | `/api/health`                   | Public              | Kiểm tra tình trạng dịch vụ Edge AI                           |
+| `GET`  | `/api/config`                   | Public              | Xem cấu hình ngưỡng điểm và cài đặt camera               |
+| `GET`  | `/api/status`                   | Public              | Lấy trạng thái luồng video, FPS và điểm số hiện tại      |
+| `GET`  | `/api/stream/snapshot`          | Public              | Chụp một khung hình JPEG kèm Bounding Box                      |
+| `GET`  | `/api/stream/info`              | Public              | Trả về URL HLS và trạng thái xác thực xem cục bộ          |
+| `GET`  | `/api/stream/hls/playlist.m3u8` | Query `token`     | Cung cấp file playlist phát luồng HLS                           |
+| `GET`  | `/api/stream/hls/{segment}`     | Query `token`     | Cung cấp các phân đoạn video định dạng `.ts`             |
+| `GET`  | `/api/stream/token`             | Query `key`       | Cấp token xem luồng video dựa trên quyền                      |
+| `POST` | `/api/alerts/{id}/resolve`      | Internal / Monitor  | Giải tỏa cảnh báo, tắt phiên chấm điểm và thu hồi token |
+| `POST` | `/api/physical-button/trigger`  | Public              | Nhận tín hiệu kích hoạt từ nút bấm khẩn cấp vật lý     |
+| `WS`   | `/ws/detection`                 | WebSocket           | Kênh phát liên tục tọa độ phát hiện đối tượng         |
 
 ### 7.2. Danh mục API Phân hệ SOS-Monitor (Port 8002)
 
-| Method | Endpoint | Quyền hạn | Mô tả chức năng |
-|:---|:---|:---|:---|
-| `POST`| `/api/auth/login` | Public | Đăng nhập hệ thống, trả về JWT access token |
-| `GET` | `/api/auth/me` | Logged In | Lấy thông tin tài khoản và danh sách quyền |
-| `GET` | `/api/dashboard/stats` | `view_dashboard` | Trả về tổng quan số liệu báo động, camera online |
-| `GET` | `/api/cameras` | `view_cameras` | Danh sách các camera trong toàn bộ hệ sinh thái |
-| `POST`| `/api/cameras` | `manage_cameras` | Thêm mới một camera chi nhánh |
-| `PUT` | `/api/cameras/{id}` | `manage_cameras` | Cập nhật thông số camera, tọa độ GPS |
-| `POST`| `/api/cameras/{id}/regenerate-key` | `manage_cameras` | Tạo mới khóa bí mật Webhook cho camera |
-| `DELETE`| `/api/cameras/{id}` | `manage_cameras` | Xóa camera khỏi hệ thống |
-| `POST`| `/api/webhook/alert` | `X-Webhook-Key` | **Nhận thông báo cảnh báo từ các Camera Edge** |
-| `GET` | `/api/alerts` | `view_alerts` | Truy vấn lịch sử báo động kèm bộ lọc phân trang |
-| `GET` | `/api/alerts/{id}` | `view_alerts` | Xem chi tiết 1 vụ cảnh báo kèm ảnh snapshot |
-| `POST`| `/api/alerts/{id}/acknowledge` | `acknowledge_alerts`| Tiếp nhận hoặc Đóng giải quyết sự cố |
-| `GET` | `/api/users` | `manage_users` | Danh sách tài khoản quản trị viên và vận hành viên |
-| `POST`| `/api/users` | `manage_users` | Tạo tài khoản người dùng mới |
-| `WS`  | `/ws/alerts` | Logged In | Kênh WebSocket truyền thông báo khẩn cấp tới UI |
+| Method     | Endpoint                             | Quyền hạn            | Mô tả chức năng                                          |
+| :--------- | :----------------------------------- | :--------------------- | :----------------------------------------------------------- |
+| `POST`   | `/api/auth/login`                  | Public                 | Đăng nhập hệ thống, trả về JWT access token           |
+| `GET`    | `/api/auth/me`                     | Logged In              | Lấy thông tin tài khoản và danh sách quyền            |
+| `GET`    | `/api/dashboard/stats`             | `view_dashboard`     | Trả về tổng quan số liệu báo động, camera online     |
+| `GET`    | `/api/cameras`                     | `view_cameras`       | Danh sách các camera trong toàn bộ hệ sinh thái        |
+| `POST`   | `/api/cameras`                     | `manage_cameras`     | Thêm mới một camera chi nhánh                            |
+| `PUT`    | `/api/cameras/{id}`                | `manage_cameras`     | Cập nhật thông số camera, tọa độ GPS                  |
+| `POST`   | `/api/cameras/{id}/regenerate-key` | `manage_cameras`     | Tạo mới khóa bí mật Webhook cho camera                  |
+| `DELETE` | `/api/cameras/{id}`                | `manage_cameras`     | Xóa camera khỏi hệ thống                                 |
+| `POST`   | `/api/webhook/alert`               | `X-Webhook-Key`      | **Nhận thông báo cảnh báo từ các Camera Edge**  |
+| `GET`    | `/api/alerts`                      | `view_alerts`        | Truy vấn lịch sử báo động kèm bộ lọc phân trang    |
+| `GET`    | `/api/alerts/{id}`                 | `view_alerts`        | Xem chi tiết 1 vụ cảnh báo kèm ảnh snapshot            |
+| `POST`   | `/api/alerts/{id}/acknowledge`     | `acknowledge_alerts` | Tiếp nhận hoặc Đóng giải quyết sự cố                |
+| `GET`    | `/api/users`                       | `manage_users`       | Danh sách tài khoản quản trị viên và vận hành viên |
+| `POST`   | `/api/users`                       | `manage_users`       | Tạo tài khoản người dùng mới                          |
+| `WS`     | `/ws/alerts`                       | Logged In              | Kênh WebSocket truyền thông báo khẩn cấp tới UI       |
 
 ### 7.3. Cấu trúc Webhook Payload gửi từ Camera lên Monitor
+
 ```json
 {
   "alert_id": "c1f7b892-9a3b-4e89-b1d2-094857201a4f",
@@ -459,22 +475,22 @@ sequenceDiagram
     AI->>AI: MediaPipe phát hiện nhân viên giơ tay (hands_up)
     AI->>AI: Tính điểm: 10 điểm (Vũ khí) -> Cấp độ: ROBBERY
     AI->>Cam: Kích hoạt Alert Manager
-    
+  
     Cam->>Cam: Sinh StreamToken (TTL: 300s, HMAC)
     Cam->>Cam: Chụp 3 khung hình Snapshot hiện trường
     Cam->>MonitorBE: HTTP POST /api/webhook/alert (Payload + 3 Base64 Snapshots)
-    
+  
     MonitorBE->>DB: Lưu sự cố vào bảng `alerts` & ghi file ảnh
     MonitorBE->>Operator: WebSocket Broadcast: Tin báo động khẩn cấp
-    
+  
     Note over Operator: Trình duyệt phát còi hú 880Hz<br/>Marker trên Map chớp nháy đỏ<br/>Mở Emergency Robbery Modal
-    
+  
     Operator->>Cam: Trình phát HLS tải playlist.m3u8?token=st_xxx
     Cam-->>Operator: Truyền luồng Video H.264/AAC trực tiếp
-    
+  
     Operator->>MonitorBE: Nhấn "Xác nhận xử lý" (Acknowledge)
     Note over Operator: Tắt còi hú, liên hệ công an khu vực
-    
+  
     Operator->>MonitorBE: Xử lý xong -> Nhấn "Giải quyết sự cố" (Resolve)
     MonitorBE->>DB: Cập nhật is_acknowledged = True, ghi chú điều tra
     MonitorBE->>Cam: POST /api/alerts/{id}/resolve
@@ -488,6 +504,7 @@ sequenceDiagram
 ## 9. Cấu Hình & Triển Khai Hệ Thống (Deployment & Configuration)
 
 ### 9.1. Môi trường Yêu cầu
+
 - **Hệ điều hành:** Linux (Ubuntu 20.04/22.04 LTS hoặc RedHat/CentOS) / WSL2 trên Windows.
 - **Python:** Python 3.10 trở lên.
 - **Node.js:** Node.js v18.x trở lên, NPM v9.x trở lên.
@@ -497,6 +514,7 @@ sequenceDiagram
 - **Công cụ Đa phương tiện:** `ffmpeg` installed trên máy chủ Camera Edge.
 
 ### 9.2. Ma trận Cổng Mạng (Port Allocation)
+
 - **8001:** SOS-Camera Backend (FastAPI).
 - **5173:** SOS-Camera Frontend (React + Vite).
 - **8002:** SOS-Monitor Central Backend (FastAPI).
@@ -504,6 +522,7 @@ sequenceDiagram
 - **8554:** RTSP Server (MediaMTX / FakeRTSP / Camera IP).
 
 ### 9.3. Vận Hành Nhanh Bằng Kịch Bản
+
 Hệ thống được trang bị sẵn kịch bản Shell tự động hóa toàn diện:
 
 1. **Khởi động toàn bộ 4 dịch vụ:**
@@ -517,4 +536,5 @@ Hệ thống được trang bị sẵn kịch bản Shell tự động hóa toà
    ```
 
 ---
+
 *Tài liệu được biên soạn phục vụ công tác thiết kế kiến trúc, đánh giá bảo mật và hướng dẫn bàn giao kỹ thuật cho dự án SOSAlert.*

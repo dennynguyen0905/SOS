@@ -117,6 +117,14 @@ export const api = {
     request(`/api/alerts/${id}/false-alarm`, { method: 'POST', body: JSON.stringify({ notes }) }),
   resolveAlert: (id, notes) =>
     request(`/api/alerts/${id}/resolve`, { method: 'POST', body: JSON.stringify({ notes }) }),
+
+  // ── Cài đặt: người dùng, vai trò, khoá webhook ────────────────────────────
+  roles: () => request('/api/roles'),
+  users: (params) => request(`/api/users${qs(params)}`),
+  createUser: (body) => request('/api/users', { method: 'POST', body: JSON.stringify(body) }),
+  updateUser: (id, body) => request(`/api/users/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteUser: (id) => request(`/api/users/${id}`, { method: 'DELETE' }),
+  regenerateCameraKey: (id) => request(`/api/cameras/${id}/regenerate-key`, { method: 'POST' }),
 }
 
 // Ảnh xem trước: <img> không gắn được header Authorization nên tải bằng fetch

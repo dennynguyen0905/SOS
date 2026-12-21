@@ -47,14 +47,9 @@ const navStyle = (active) => ({
   color: active ? '#FFFFFF' : 'var(--sidebar-text)',
 })
 
-function ComingSoonLink({ icon, label, badge }) {
+function NavItem({ to, icon, label, badge }) {
   return (
-    <a
-      href="#"
-      className="snav"
-      style={navStyle(false)}
-      onClick={(e) => { e.preventDefault(); window.alert(`${label}: sắp có trong bản tiếp theo.`) }}
-    >
+    <NavLink to={to} className="snav" style={({ isActive }) => navStyle(isActive)}>
       {icon}{label}
       {badge > 0 && (
         <span style={{
@@ -62,7 +57,7 @@ function ComingSoonLink({ icon, label, badge }) {
           fontSize: 12, fontWeight: 700, borderRadius: 999, padding: '2px 8px',
         }}>{badge}</span>
       )}
-    </a>
+    </NavLink>
   )
 }
 
@@ -95,10 +90,10 @@ export default function Sidebar({ openAlertCount = 0 }) {
         <NavLink to="/stores" style={({ isActive }) => navStyle(isActive)}>
           {NAV_ICONS.camera}Camera
         </NavLink>
-        <ComingSoonLink icon={NAV_ICONS.alerts} label="Cảnh báo" badge={openAlertCount} />
-        <ComingSoonLink icon={NAV_ICONS.map} label="Bản đồ" />
-        <ComingSoonLink icon={NAV_ICONS.reports} label="Báo cáo" />
-        <ComingSoonLink icon={NAV_ICONS.settings} label="Cài đặt" />
+        <NavItem to="/alerts" icon={NAV_ICONS.alerts} label="Cảnh báo" badge={openAlertCount} />
+        <NavItem to="/map" icon={NAV_ICONS.map} label="Bản đồ" />
+        <NavItem to="/reports" icon={NAV_ICONS.reports} label="Báo cáo" />
+        <NavItem to="/settings" icon={NAV_ICONS.settings} label="Cài đặt" />
       </nav>
 
       <div style={{
