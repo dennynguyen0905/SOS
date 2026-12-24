@@ -1,0 +1,11 @@
+# R3: weapon-det-aug BẢN 26/10 (trước khi thêm 5 nguồn vũ khí lạnh ngày 28/10).
+# train_oversample.txt lúc đó: 65.843 ảnh = 47.870 gốc + 17.973 biến thể offline.
+# Tên file giống bản E1 nhưng NỘI DUNG KHÁC: phải dùng danh sách train của ngày 26/10.
+train: train_oversample.txt
+val: val/images
+test: test/images
+nc: 3
+names:
+  0: gun
+  1: knife
+  2: blunt_object

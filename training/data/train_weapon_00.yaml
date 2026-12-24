@@ -1,0 +1,12 @@
+# R2: bộ train-weapon-00 (5 lớp). Số ảnh: [cần xác minh].
+# Thứ tự lớp đọc từ checkpoint b_n1280/weights/best.pt.
+# Đường dẫn tương đối theo --data-root (thư mục chứa images/ và labels/ của bộ này).
+train: images/train
+val: images/val
+nc: 5
+names:
+  0: hat
+  1: mask
+  2: backpack
+  3: weapon
+  4: handgun
