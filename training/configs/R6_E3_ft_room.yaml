@@ -1,0 +1,59 @@
+# R6 = E3 - Fine-tune tu best.pt cua E1: train_oversample + 79 anh phong da duyet x12.
+# Sinh tu configs/original_args/R6_E3_args.yaml (args.yaml that cua lan train), chi doi duong dan.
+# Goc: model=/home/research02/HaiD/weights/E1_best.pt
+#       data=/home/research02/HaiD/runs/_yaml/E3.yaml
+#       name=E3_ft_room
+# Chay: python train.py configs/R6_E3_ft_room.yaml --data-root <thu muc dataset>
+
+name: R6_E3_ft_room
+model: weights/E1_best.pt
+data: data/weapon_det_aug_E3.yaml
+ultralytics_goc: "8.4.244"  # ban Ultralytics luc train (doc tu checkpoint)
+train:
+  epochs: 50
+  patience: 10
+  batch: 24
+  imgsz: 960
+  device: '0'
+  workers: 12
+  optimizer: SGD
+  lr0: 0.002
+  lrf: 0.1
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 1
+  warmup_momentum: 0.8
+  warmup_bias_lr: 0.1
+  cos_lr: true
+  close_mosaic: 5
+  box: 7.5
+  cls: 0.5
+  dfl: 1.5
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 0.0
+  translate: 0.1
+  scale: 0.5
+  shear: 0.0
+  perspective: 0.0
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.4
+  amp: true
+  seed: 0
+  deterministic: false
+  cache: false
+  freeze: null
+  dropout: 0.0
+  rect: false
+  single_cls: false
+  fraction: 1.0
+  save_period: 1
+  pretrained: true
+  nbs: 64
+  max_det: null
+  iou: null

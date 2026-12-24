@@ -18,10 +18,12 @@ SEPARATOR = "|"
 
 
 def split_sources(url: str) -> list[str]:
+    """Tách chuỗi nguồn camera thành danh sách (một camera có thể phát lần lượt nhiều file video, ngăn bởi SEPARATOR)."""
     return [p.strip() for p in (url or "").split(SEPARATOR) if p.strip()]
 
 
 def is_local_file(url: str) -> bool:
+    """Nguồn là file trên máy (không có '://', tức không phải rtsp/http)."""
     parts = split_sources(url)
     return bool(parts) and "://" not in parts[0]
 

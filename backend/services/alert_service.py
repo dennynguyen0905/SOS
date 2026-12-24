@@ -32,11 +32,15 @@ score_reset_hook: Optional[Callable[[str], None]] = None
 
 
 def set_score_reset_hook(fn: Optional[Callable[[str], None]]) -> None:
+    """Đăng ký hàm reset điểm hành vi của camera (main.py gắn hàm của supervisor),
+    để khi người trực xử lý xong cảnh báo thì camera bắt đầu phiên mới với điểm 0.
+    """
     global score_reset_hook
     score_reset_hook = fn
 
 
 def _reset_camera_score(camera_id: str) -> None:
+    """Gọi hook reset điểm cho một camera (bỏ qua nếu chưa gắn hook hoặc camera không chạy ở tiến trình này)."""
     if score_reset_hook is None:
         logger.debug("Chưa gắn score_reset_hook — bỏ qua reset điểm %s", camera_id)
         return
@@ -78,6 +82,7 @@ def compute_severity(
 
 
 async def _store_of(db: AsyncSession, camera: Camera) -> Optional[Store]:
+    """Cửa hàng (Store) mà camera thuộc về, None nếu camera chưa gán cửa hàng."""
     if not camera.store_id:
         return None
     return (
@@ -95,6 +100,7 @@ async def audit(
     details: Optional[dict] = None,
     ip_address: Optional[str] = None,
 ) -> None:
+    """Ghi một dòng nhật ký thao tác (ai, làm gì, trên đối tượng nào) vào bảng audit_logs."""
     db.add(AuditLog(
         user_id=user_id,
         action=action,

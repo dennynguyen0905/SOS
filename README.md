@@ -44,6 +44,8 @@ C:\Denny\hosting-dtree\
         │       ├── components\ #   Sidebar, CameraTile, StoreMap, Charts, AlertRow, StatusBadge, Common
         │       ├── layout\  auth\  styles\tokens.css
         │       └── api.js      #   client API trung tâm
+        ├── training\           # Mã + cấu hình huấn luyện lại các mô hình vũ khí (R2-R6), đánh giá
+        │                       #   trên cùng tập test — xem training\README.md
         ├── hosting\            # Bản tham chiếu cấu hình Cloudflare Tunnel
         ├── docs\               # THIET_KE_HE_THONG.md (thiết kế gốc, kiến trúc 2 service cũ)
         ├── logs\               # backend.log, frontend.log khi chạy hosting                       (ngoài git)
@@ -150,6 +152,21 @@ Thiếu model nào thì phần AI tương ứng tự tắt và ghi log, API vẫ
 (`services/camera_supervisor.py::_load_vision`). Camera chỉ chạy AI khi có
 `rtsp_url`; không có camera nào cấu hình thì backend chạy chế độ chỉ API.
 `ENABLE_VISION=false` để tắt hẳn AI khi làm giao diện.
+
+### Chế độ phát lại demo
+
+`DEMO_REPLAY=true` (trong `backend\.env`): các camera có trong `backend\demo\replay.json`
+phát video đã vẽ sẵn kết quả (box người, súng/dao/vật cùn, khung xương pose) thay vì đọc
+camera thật, và sự kiện được đưa lại từ kết quả phân tích trước qua đúng pipeline chấm điểm,
+cảnh báo của camera thật (`vision\demo_replay.py`). Dựng dữ liệu demo:
+
+```bash
+python scripts/render_demo_video.py <video_goc> --out <video_ve.mp4> --weights <best.pt>
+python scripts/build_demo_replay.py --out demo --weights <best.pt> --imgsz 960 \
+    --track CAM-C01 <video_goc> <video_ve.mp4>   # lặp --track cho từng camera
+```
+
+Huấn luyện mô hình vũ khí: thư mục `training\` (cấu hình lấy từ `args.yaml` thật của từng lần train).
 
 ## Kiểm thử API
 

@@ -1,0 +1,11 @@
+# R5 = E2 (addon01): dữ liệu E1 + ảnh phòng tự thu thập, val_sub 1.500 ảnh.
+# Trên server dùng data_room_full.yaml; bản đó chưa kéo về máy -> [cần xác minh số lần lặp ảnh phòng].
+# Bản cục bộ tương ứng: weapon-det-aug/data_room.yaml (train_room.txt, 12.948 dòng).
+train: train_room.txt
+val: val_sub.txt
+test: test/images
+nc: 3
+names:
+  0: gun
+  1: knife
+  2: blunt_object

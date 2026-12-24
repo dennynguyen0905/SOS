@@ -1,3 +1,7 @@
+/**
+ * Biểu đồ vẽ bằng SVG thuần (không thư viện): biểu đồ đường số cảnh báo theo ngày và biểu đồ
+ * vòng tỉ lệ theo mức/trạng thái, có tooltip khi rê chuột.
+ */
 import { useEffect, useRef, useState } from 'react'
 
 const DAY_LABELS_VI = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7']
@@ -31,6 +35,7 @@ function niceScale(maxVal) {
   return { yMax, ticks }
 }
 
+// Biểu đồ đường: số cảnh báo theo ngày, rê chuột hiện số liệu từng ngày.
 export function LineChart({ data = [] }) {
   const [active, setActive] = useState(null)
   const wrapRef = useRef(null)
@@ -157,6 +162,7 @@ export function LineChart({ data = [] }) {
   )
 }
 
+// Biểu đồ vòng: tỉ lệ từng nhóm kèm chú thích.
 export function DonutChart({ data = [] }) {
   const [hover, setHover] = useState(null)
   if (data.length === 0) return <EmptyChart text="Chưa có dữ liệu" />
@@ -203,6 +209,7 @@ export function DonutChart({ data = [] }) {
   )
 }
 
+// Khung thay thế khi chưa có dữ liệu.
 function EmptyChart({ text }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 1, minHeight: 150, color: 'var(--text-secondary)', fontSize: 13 }}>

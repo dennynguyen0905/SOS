@@ -53,3 +53,6 @@ backups/
 # Model AI weights
 *.safetensors
 *.bin
+
+# Dữ liệu chế độ phát lại demo (video, khung, dòng thời gian) — dựng bằng backend/scripts/build_demo_replay.py
+backend/demo/

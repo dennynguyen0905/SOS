@@ -1,0 +1,26 @@
+{
+ "exp": "E1",
+ "desc": "weapon-det + offline augmented extras (perspective/rotation, low quality camera, colour negatives)",
+ "data": "/home/research03/HaiD/weapon-det-aug/data_aug.yaml",
+ "model": "yolo26s.pt",
+ "gpus": [
+  0
+ ],
+ "cfg": {
+  "imgsz": 960,
+  "epochs": 100,
+  "patience": 30,
+  "batch": 32,
+  "cos_lr": true,
+  "close_mosaic": 10,
+  "seed": 0,
+  "amp": true,
+  "plots": true,
+  "save_period": 10,
+  "cache": false
+ },
+ "albu": null,
+ "ultralytics": "8.4.115",
+ "torch": "2.5.1+cu124",
+ "started": "2026-10-26 10:11:48.946438"
+}

@@ -1,0 +1,11 @@
+# R4 = E1: weapon-det-aug đầy đủ (= weapon-det-aug/data_aug.yaml).
+# train_oversample.txt: 120.956 dòng / 80.704 ảnh (55.091 gốc + 25.613 biến thể offline),
+# knife và blunt_object lặp ×3 để cân bằng lớp. Val 5.939, test 5.006.
+train: train_oversample.txt
+val: val/images
+test: test/images
+nc: 3
+names:
+  0: gun
+  1: knife
+  2: blunt_object

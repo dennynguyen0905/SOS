@@ -1,0 +1,12 @@
+# Môi trường huấn luyện / đánh giá lại (Python 3.11).
+# PyTorch bản CUDA 12.8 (driver NVIDIA >= 570). Máy không có GPU: bỏ dòng --extra-index-url.
+--extra-index-url https://download.pytorch.org/whl/cu128
+torch==2.11.0
+torchvision==0.26.0
+# E2, E3 train bằng 8.4.244 (đọc từ checkpoint); R2/R3 dùng 8.4.115, E1 dùng 8.4.183.
+ultralytics==8.4.244
+pyyaml>=6.0
+opencv-python>=4.9
+numpy>=1.26
+pandas>=2.0
+matplotlib>=3.8

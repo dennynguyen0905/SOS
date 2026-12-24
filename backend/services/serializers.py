@@ -36,6 +36,7 @@ def normalize_snapshot(url: Optional[str]) -> Optional[str]:
 
 
 def normalize_snapshots(snapshots) -> list:
+    """Chuẩn hoá danh sách ảnh của cảnh báo (chuỗi hoặc list) về list URL hợp lệ."""
     if not snapshots:
         return []
     if isinstance(snapshots, str):
@@ -53,6 +54,7 @@ def effective_status(alert: Alert) -> str:
 
 
 def is_open(alert: Alert) -> bool:
+    """Cảnh báo còn mở (chưa xử lý xong) không."""
     return effective_status(alert) in OPEN_STATUSES
 
 
@@ -132,6 +134,9 @@ def camera_entry(
     max_severity: Optional[int] = None,
     include_webhook: bool = False,
 ) -> dict:
+    """Đổi một bản ghi Camera thành dict JSON cho API: thông tin camera, cửa hàng,
+    số cảnh báo đang mở, mức nghiêm trọng cao nhất (và URL webhook nếu được phép xem).
+    """
     entry = {
         "id": camera.id,
         "name": camera.name,

@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 async def broadcast_camera_status(
     camera_id: str, store_id: Optional[str], is_online: bool, last_heartbeat: Optional[float],
 ) -> None:
+    """Đẩy sự kiện camera online/offline qua WebSocket để bản đồ và danh sách camera trên web đổi trạng thái ngay."""
     message = {
         "type": "camera_status",
         "camera_id": camera_id,

@@ -17,6 +17,7 @@ router = APIRouter(prefix="/api/users", tags=["users"])
 
 
 class UserCreate(BaseModel):
+    """Dữ liệu tạo người dùng (tên đăng nhập, mật khẩu, họ tên, vai trò, cửa hàng phụ trách)."""
     username: str
     password: str
     full_name: str
@@ -25,6 +26,7 @@ class UserCreate(BaseModel):
 
 
 class UserUpdate(BaseModel):
+    """Dữ liệu sửa người dùng (chỉ trường được gửi mới đổi)."""
     full_name: Optional[str] = None
     email: Optional[str] = None
     role: Optional[str] = None
@@ -39,6 +41,7 @@ async def list_users(
     current_user: User = Depends(require_permission("manage_users")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/users: danh sách người dùng (phân trang), chỉ quản trị viên."""
     total = (await db.execute(select(func.count()).select_from(User))).scalar()
     result = await db.execute(
         select(User).order_by(User.created_at.desc()).limit(limit).offset(offset)
@@ -71,6 +74,7 @@ async def create_user(
     current_user: User = Depends(require_permission("manage_users")),
     db: AsyncSession = Depends(get_db),
 ):
+    """POST /api/users: tạo người dùng, mật khẩu được băm bcrypt."""
     existing = await db.execute(select(User).where(User.username == body.username))
     if existing.scalar_one_or_none():
         raise HTTPException(400, "Tên đăng nhập đã tồn tại")
@@ -104,6 +108,7 @@ async def update_user(
     current_user: User = Depends(require_permission("manage_users")),
     db: AsyncSession = Depends(get_db),
 ):
+    """PUT /api/users/{id}: sửa họ tên, email, vai trò, khoá/mở tài khoản; có mật khẩu mới (≥ 8 ký tự) thì băm lại bằng bcrypt."""
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if not user:
         raise HTTPException(404, "Người dùng không tồn tại")
@@ -140,6 +145,7 @@ async def delete_user(
     current_user: User = Depends(require_permission("manage_users")),
     db: AsyncSession = Depends(get_db),
 ):
+    """DELETE /api/users/{id}: xoá người dùng; không cho xoá tài khoản đang đăng nhập, chỉ super_admin xoá được super_admin."""
     if user_id == current_user.id:
         raise HTTPException(400, "Không thể xóa tài khoản đang đăng nhập")
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()

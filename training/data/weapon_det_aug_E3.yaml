@@ -1,0 +1,10 @@
+# R6 = E3: train_oversample.txt (120.956 dòng) + room_train.txt (79 ảnh phòng đã duyệt × 12 = 948 dòng)
+# = 121.904 mẫu/epoch. KHÔNG dùng ảnh web-split. Tạo room_train.txt bằng tools/make_room_train.py.
+train: [train_oversample.txt, room_train.txt]
+val: val/images
+test: test/images
+nc: 3
+names:
+  0: gun
+  1: knife
+  2: blunt_object

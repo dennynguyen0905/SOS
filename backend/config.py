@@ -16,6 +16,10 @@ _SERVER_HOST = os.getenv("SERVER_HOST", "localhost")
 
 class Settings(BaseSettings):
     # ── Máy chủ ───────────────────────────────────────────────────────────────
+    """Toàn bộ cấu hình backend (pydantic-settings). Giá trị mặc định ghi ở đây;
+    ghi đè bằng biến môi trường hoặc file backend/.env (vd. DEMO_REPLAY=true,
+    DETECTION_CONFIDENCE_WEAPON=0.5).
+    """
     server_host: str = Field(default=_SERVER_HOST)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8000)
@@ -131,7 +135,22 @@ class Settings(BaseSettings):
     # Giờ phải bật cờ này VÀ có JWT mới dùng được.
     debug_tools: bool = Field(default=False)
 
+    # ── Chế độ phát lại demo (vision/demo_replay.py) ──────────────────────────
+    # Bật: camera có trong file replay KHÔNG suy luận trực tiếp; phát video đã vẽ
+    # sẵn kết quả và đưa lại các sự kiện đã phân tích trước (scripts/build_demo_replay.py)
+    # qua đúng đường chấm điểm/cảnh báo, lặp theo video.
+    demo_replay: bool = Field(default=False)
+    demo_replay_file: str = Field(default="demo/replay.json")
+    # Độ trễ ước tính từ lúc ffmpeg ghi HLS tới lúc trình duyệt hiện khung (giây),
+    # để sự kiện hiện cùng lúc với hình.
+    demo_hls_lag_s: float = Field(default=8.0)
+    # Khoảng cách tối thiểu giữa 2 cảnh báo của một camera (video ngắn lặp liên tục).
+    demo_alert_gap_s: float = Field(default=90.0)
+    # Chỉ tạo cảnh báo khi có người đang mở web (WebSocket kênh cảnh báo), tránh dồn DB.
+    demo_require_viewer: bool = Field(default=True)
+
     class Config:
+        """Đọc thêm từ file .env (UTF-8), bỏ qua biến lạ."""
         env_file = ".env"
         env_file_encoding = "utf-8"
         extra = "ignore"

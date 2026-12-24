@@ -1,0 +1,59 @@
+# R2 - Thu nghiem so bo: YOLOv8n 1280px, bo train-weapon-00 (5 lop: hat, mask, backpack, weapon, handgun).
+# Sinh tu configs/original_args/R2_args.yaml (args.yaml that cua lan train), chi doi duong dan.
+# Goc: model=yolov8n.pt
+#       data=/home/research02/HaiD/train-weapon-00/datasets/weapon/data.yaml
+#       name=b_n1280
+# Chay: python train.py configs/R2_yolov8n_1280.yaml --data-root <thu muc dataset>
+
+name: R2_yolov8n_1280
+model: yolov8n.pt
+data: data/train_weapon_00.yaml
+ultralytics_goc: "8.4.115"  # ban Ultralytics luc train (doc tu checkpoint)
+train:
+  epochs: 300
+  patience: 50
+  batch: 16
+  imgsz: 1280
+  device: '0'
+  workers: 8
+  optimizer: AdamW
+  lr0: 0.001
+  lrf: 0.01
+  momentum: 0.937
+  weight_decay: 0.0005
+  warmup_epochs: 5.0
+  warmup_momentum: 0.8
+  warmup_bias_lr: 0.1
+  cos_lr: true
+  close_mosaic: 30
+  box: 7.5
+  cls: 0.5
+  dfl: 1.5
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  degrees: 5.0
+  translate: 0.1
+  scale: 0.5
+  shear: 2.0
+  perspective: 0.0005
+  flipud: 0.0
+  fliplr: 0.5
+  mosaic: 1.0
+  mixup: 0.0
+  copy_paste: 0.0
+  erasing: 0.2
+  amp: true
+  seed: 0
+  deterministic: false
+  cache: ram
+  freeze: null
+  dropout: 0.0
+  rect: false
+  single_cls: false
+  fraction: 1.0
+  save_period: -1
+  pretrained: true
+  nbs: 64
+  max_det: 300
+  iou: 0.7

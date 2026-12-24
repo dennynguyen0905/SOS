@@ -1,3 +1,6 @@
+/**
+ * Huy hiệu màu cho trạng thái (online/offline, mở/đã xử lý...) và mức nghiêm trọng 1-3.
+ */
 const PRESETS = {
   alarm: { bg: 'var(--danger-bg)', color: 'var(--danger-text)', label: 'Có báo động' },
   fault: { bg: 'var(--warn-bg)', color: 'var(--warn-text)', label: 'Camera lỗi' },
@@ -7,6 +10,7 @@ const PRESETS = {
   resolved: { bg: 'var(--ok-bg)', color: 'var(--ok-text)', label: 'Đã xử lý' },
 }
 
+// Huy hiệu trạng thái.
 export default function StatusBadge({ status, children }) {
   const preset = PRESETS[status] || { bg: '#F1F5F9', color: '#475569', label: children }
   return (
@@ -29,6 +33,7 @@ const SEVERITY_PRESETS = {
   3: { bg: '#7F1D1D', color: '#FFFFFF', dot: '#FCA5A5' },
 }
 
+// Huy hiệu mức nghiêm trọng (1 chú ý, 2 báo động, 3 nguy cấp).
 export function SeverityBadge({ severity, label }) {
   const preset = SEVERITY_PRESETS[severity] || SEVERITY_PRESETS[1]
   return (

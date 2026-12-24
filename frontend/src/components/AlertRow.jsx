@@ -1,8 +1,12 @@
+/**
+ * Một dòng cảnh báo trong danh sách (camera, mức, thời gian, trạng thái), bấm để mở trang camera đó.
+ */
 import { Link } from 'react-router-dom'
 import StatusBadge from './StatusBadge'
 
 const LEVEL_LABEL = { robbery: 'Báo động cướp', attention: 'Cảnh báo chú ý' }
 
+// Hiển thị tóm tắt một cảnh báo.
 export default function AlertRow({ alert }) {
   const label = LEVEL_LABEL[alert.level] || alert.level
   const time = new Date(alert.timestamp * 1000).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })

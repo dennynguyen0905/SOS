@@ -22,6 +22,7 @@ router = APIRouter(prefix="/api/stores", tags=["stores"])
 
 
 class StoreCreate(BaseModel):
+    """Dữ liệu tạo cửa hàng (mã, tên, khu vực, địa chỉ, toạ độ bản đồ...)."""
     id: str
     name: str
     area: Optional[str] = None
@@ -33,6 +34,7 @@ class StoreCreate(BaseModel):
 
 
 class StoreUpdate(BaseModel):
+    """Dữ liệu sửa cửa hàng."""
     name: Optional[str] = None
     area: Optional[str] = None
     address: Optional[str] = None
@@ -99,6 +101,7 @@ async def alert_aggregates(db: AsyncSession) -> dict[str, dict]:
 
 
 def _store_payload(store: Store, cams: dict, alerts: dict) -> dict:
+    """Dict JSON của cửa hàng kèm thống kê camera (tổng/online) và cảnh báo đang mở -> trạng thái alarm/fault/ok."""
     camera_total = cams.get("camera_total", 0)
     camera_online = cams.get("camera_online", 0)
     open_alerts = alerts.get("open_alerts", 0)
@@ -132,6 +135,7 @@ async def list_stores(
     current_user: User = Depends(require_permission("view_stores")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/stores: danh sách cửa hàng (lọc khu vực, trạng thái, tìm theo tên) cho bản đồ và danh sách."""
     query = select(Store)
     if area:
         query = query.where(Store.area == area)
@@ -174,6 +178,7 @@ async def get_store(
     current_user: User = Depends(require_permission("view_stores")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/stores/{id}: chi tiết cửa hàng và danh sách camera, mỗi camera kèm số cảnh báo đang mở và mức nghiêm trọng cao nhất."""
     store = (await db.execute(select(Store).where(Store.id == store_id))).scalar_one_or_none()
     if not store:
         raise HTTPException(404, "Cửa hàng không tồn tại")
@@ -217,6 +222,7 @@ async def create_store(
     current_user: User = Depends(require_permission("manage_stores")),
     db: AsyncSession = Depends(get_db),
 ):
+    """POST /api/stores: thêm cửa hàng."""
     existing = (await db.execute(select(Store).where(Store.id == body.id))).scalar_one_or_none()
     if existing:
         raise HTTPException(400, f"Cửa hàng '{body.id}' đã tồn tại")
@@ -238,6 +244,7 @@ async def update_store(
     current_user: User = Depends(require_permission("manage_stores")),
     db: AsyncSession = Depends(get_db),
 ):
+    """PUT /api/stores/{id}: sửa cửa hàng."""
     store = (await db.execute(select(Store).where(Store.id == store_id))).scalar_one_or_none()
     if not store:
         raise HTTPException(404, "Cửa hàng không tồn tại")
@@ -258,6 +265,7 @@ async def delete_store(
     current_user: User = Depends(require_permission("manage_stores")),
     db: AsyncSession = Depends(get_db),
 ):
+    """DELETE /api/stores/{id}: xoá cửa hàng; từ chối (400) nếu cửa hàng còn camera. Ghi nhật ký thao tác."""
     store = (await db.execute(select(Store).where(Store.id == store_id))).scalar_one_or_none()
     if not store:
         raise HTTPException(404, "Cửa hàng không tồn tại")

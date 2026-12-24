@@ -144,6 +144,9 @@ async def get_overview(
     current_user: User = Depends(require_permission("view_dashboard")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/dashboard/overview: số liệu tổng quan (camera online, cảnh báo theo mức/ngày/giờ,
+    cửa hàng có sự cố) trong khoảng thời gian today / 7d / 30d.
+    """
     tz_name = tz or config.timezone
     ts_from, ts_to, day_labels = _range_bounds(range, tz_name)
 
@@ -157,9 +160,11 @@ async def get_overview(
     in_scope = (store_id is not None) or (area is not None)
 
     def scope_alerts(stmt):
+        """Giới hạn truy vấn cảnh báo trong các camera thuộc phạm vi người dùng."""
         return stmt.where(Alert.camera_id.in_(scoped_ids)) if in_scope else stmt
 
     def scope_cameras(stmt):
+        """Giới hạn truy vấn camera trong phạm vi người dùng."""
         return stmt.where(Camera.id.in_(scoped_ids)) if in_scope else stmt
 
     # ── KPI ───────────────────────────────────────────────────────────────────

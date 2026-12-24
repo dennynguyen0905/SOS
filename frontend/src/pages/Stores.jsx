@@ -1,3 +1,6 @@
+/**
+ * Trang 'Cửa hàng': danh sách cửa hàng với bộ lọc khu vực, trạng thái và tìm theo tên.
+ */
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api } from '../api'
@@ -12,6 +15,7 @@ const STATUS_FILTERS = [
   { value: 'ok', label: 'Bình thường' },
 ]
 
+// Tải danh sách cửa hàng theo bộ lọc.
 export default function Stores() {
   const navigate = useNavigate()
   const canEdit = useAuth().hasPermission('manage_stores')

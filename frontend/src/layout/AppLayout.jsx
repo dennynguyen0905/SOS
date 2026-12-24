@@ -1,9 +1,15 @@
+/**
+ * Bố cục chung của các trang sau khi đăng nhập: thanh bên (Sidebar) + vùng nội dung.
+ * Chưa đăng nhập thì chuyển về /login.
+ */
 import { Outlet, Navigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import Sidebar from '../components/Sidebar'
 import { useAuth } from '../auth/AuthContext'
 import { api, openAlertsSocket } from '../api'
 
+// Đếm số cảnh báo đang mở để hiện huy hiệu trên thanh bên; nghe WebSocket /ws/alerts để
+// cập nhật con số ngay khi có cảnh báo mới.
 export default function AppLayout() {
   const { user } = useAuth()
   const [openAlertCount, setOpenAlertCount] = useState(0)

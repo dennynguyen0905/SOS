@@ -10,6 +10,7 @@ PASS, FAIL = [], []
 
 
 def call(method, path, token=None, body=None, headers=None):
+    """Gọi một API của backend đang chạy, trả (mã HTTP, JSON)."""
     url = BASE + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
@@ -31,6 +32,7 @@ def call(method, path, token=None, body=None, headers=None):
 
 
 def check(name, cond, detail=""):
+    """Ghi nhận một kiểm tra đạt/không đạt và in ra."""
     (PASS if cond else FAIL).append(name)
     mark = "OK  " if cond else "FAIL"
     line = f"[{mark}] {name}"

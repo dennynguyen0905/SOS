@@ -1,7 +1,11 @@
+/**
+ * Trang đăng nhập: gửi tên đăng nhập + mật khẩu, thành công thì vào trang Tổng quan.
+ */
 import { useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
+// Form đăng nhập.
 export default function Login() {
   const { login, user } = useAuth()
   const navigate = useNavigate()

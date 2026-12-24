@@ -1,3 +1,7 @@
+/**
+ * Bản đồ cửa hàng (MapLibre GL): mỗi cửa hàng là một điểm màu theo trạng thái
+ * (báo động / lỗi camera / bình thường), bấm để xem thông tin.
+ */
 import { useEffect, useRef } from 'react'
 import maplibregl from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -62,6 +66,7 @@ function buildPopup(s, navigate) {
   return box
 }
 
+// Khởi tạo bản đồ, đặt điểm cho các cửa hàng và tự căn khung nhìn.
 export default function StoreMap({ stores = [], single = false, minHeight = 260 }) {
   const containerRef = useRef(null)
   const mapRef = useRef(null)

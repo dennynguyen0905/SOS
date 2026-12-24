@@ -1,3 +1,7 @@
+/**
+ * Khung định tuyến của frontend (React Router): /login là trang đăng nhập; các trang còn lại
+ * nằm trong AppLayout (thanh bên + kiểm tra đăng nhập). Đường dẫn lạ quay về trang Tổng quan.
+ */
 import { Routes, Route, Navigate } from 'react-router-dom'
 import AppLayout from './layout/AppLayout'
 import DemoBanner from './components/DemoBanner'
@@ -11,6 +15,7 @@ import MapPage from './pages/MapPage'
 import Reports from './pages/Reports'
 import Settings from './pages/Settings'
 
+// Bảng định tuyến: mỗi Route ánh xạ một URL tới một trang.
 export default function App() {
   return (
     <>
