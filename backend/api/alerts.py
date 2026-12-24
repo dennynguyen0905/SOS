@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/alerts", tags=["alerts"])
 
 
 class AlertAction(BaseModel):
+    """Dữ liệu gửi lên khi người trực xử lý cảnh báo (ghi chú, kết luận)."""
     notes: Optional[str] = None
 
 
@@ -67,6 +68,8 @@ async def list_alerts(
     db: AsyncSession = Depends(get_db),
 ):
     # Join cửa hàng để lọc theo store/area và trả kèm tên trong một lượt.
+    """GET /api/alerts: danh sách cảnh báo có lọc (camera, cửa hàng, khu vực, mức, độ nghiêm trọng,
+    trạng thái, khoảng thời gian), mới nhất trước, có phân trang."""
     query = (
         select(Alert, Camera, Store)
         .join(Camera, Camera.id == Alert.camera_id)
@@ -123,6 +126,7 @@ async def list_alerts(
 
 
 async def _load(db: AsyncSession, alert_id: str):
+    """Lấy một cảnh báo kèm camera và cửa hàng; không có thì lỗi 404."""
     row = (await db.execute(
         select(Alert, Camera, Store)
         .join(Camera, Camera.id == Alert.camera_id)
@@ -140,6 +144,7 @@ async def get_alert(
     current_user: User = Depends(require_permission("view_alerts")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/alerts/{id}: chi tiết một cảnh báo (camera, cửa hàng, hành vi, ảnh bằng chứng, ghi chú, trạng thái xử lý)."""
     alert, camera, store = await _load(db, alert_id)
     return alert_detail(alert, camera, store)
 

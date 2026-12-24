@@ -16,6 +16,10 @@ _SERVER_HOST = os.getenv("SERVER_HOST", "localhost")
 
 class Settings(BaseSettings):
     # ── Máy chủ ───────────────────────────────────────────────────────────────
+    """Toàn bộ cấu hình backend (pydantic-settings). Giá trị mặc định ghi ở đây;
+    ghi đè bằng biến môi trường hoặc file backend/.env (vd. DEMO_REPLAY=true,
+    DETECTION_CONFIDENCE_WEAPON=0.5).
+    """
     server_host: str = Field(default=_SERVER_HOST)
     host: str = Field(default="0.0.0.0")
     port: int = Field(default=8000)
@@ -146,6 +150,7 @@ class Settings(BaseSettings):
     demo_require_viewer: bool = Field(default=True)
 
     class Config:
+        """Đọc thêm từ file .env (UTF-8), bỏ qua biến lạ."""
         env_file = ".env"
         env_file_encoding = "utf-8"
         extra = "ignore"

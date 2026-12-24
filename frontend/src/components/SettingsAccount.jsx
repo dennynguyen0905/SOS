@@ -1,3 +1,6 @@
+/**
+ * Thẻ 'Tài khoản' trong trang Cài đặt: thông tin người dùng và đổi mật khẩu.
+ */
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
@@ -5,6 +8,7 @@ import {
   SectionCard, Notice, Field, Badge, PERMISSION_LABELS, formatTime, primaryBtn, secondaryBtn,
 } from './SettingsParts'
 
+// Một dòng 'nhãn: giá trị'.
 function InfoRow({ label, children }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
@@ -14,6 +18,7 @@ function InfoRow({ label, children }) {
   )
 }
 
+// Tải thông tin tài khoản (/auth/me) và xử lý form đổi mật khẩu.
 export default function SettingsAccount() {
   const { user, logout } = useAuth()
   const [me, setMe] = useState(null)

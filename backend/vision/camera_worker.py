@@ -57,6 +57,7 @@ BEHAVIOR_TAGS = {
 
 
 def _behavior_score(behavior: str) -> int:
+    """Điểm của một hành vi theo bảng BEHAVIOR_SCORES trong config (vd. weapon = 10); hành vi lạ = 0."""
     return BEHAVIOR_SCORES.get(behavior, {}).get("score", 0)
 
 
@@ -64,6 +65,12 @@ class CameraWorker:
     """Vòng lặp capture + phân tích + chấm điểm + báo động cho MỘT camera."""
 
     def __init__(self, camera_id, camera_name, rtsp_url, models, cfg, detection_interval_ms):
+        """Khởi tạo trạng thái riêng của một camera.
+
+        models: ModelRegistry dùng chung (YOLOX, mô hình vũ khí, pose, âm thanh);
+        detection_interval_ms: thời gian nghỉ giữa hai lần đọc khung (supervisor chia
+        theo số camera để tổng tải GPU/CPU không đổi).
+        """
         self.camera_id = camera_id
         self.camera_name = camera_name
         self.rtsp_url = rtsp_url
@@ -124,6 +131,9 @@ class CameraWorker:
     # =========================================================================
 
     async def start(self):
+        """Bắt đầu camera: tạo thư mục HLS/snapshot, bật FFmpeg ghi luồng HLS cho
+        frontend xem (có/không vẽ bbox) và tác vụ nền đọc âm thanh.
+        """
         hls_dir = os.path.join(self.cfg.hls_output_dir, self.camera_id)
         os.makedirs(hls_dir, exist_ok=True)
         os.makedirs(os.path.join(self.cfg.snapshot_dir, self.camera_id), exist_ok=True)
@@ -138,6 +148,9 @@ class CameraWorker:
         self._audio_task = asyncio.create_task(self._audio_capture_loop())
 
     async def run(self):
+        """Vòng lặp chính của camera: gọi _tick() liên tục; lỗi một lượt thì ghi log
+        rồi chạy tiếp (một khung lỗi không được làm chết cả camera).
+        """
         try:
             while True:
                 try:
@@ -152,6 +165,7 @@ class CameraWorker:
             raise
 
     async def stop(self):
+        """Dừng camera: đóng VideoCapture, huỷ tác vụ âm thanh, tắt FFmpeg HLS."""
         self._release_capture()
         if self._audio_task:
             self._audio_task.cancel()
@@ -170,6 +184,9 @@ class CameraWorker:
             await self._hls.stop()
 
     def status(self) -> dict:
+        """Trạng thái hiện tại để API/WebSocket trả về frontend: kết nối, FPS, điểm,
+        mức cảnh báo, danh sách hành vi đang hoạt động (kèm bbox + ảnh bằng chứng).
+        """
         return {
             "is_connected": self._cap is not None and self._cap.isOpened(),
             "fps": round(self._fps, 1),
@@ -191,6 +208,7 @@ class CameraWorker:
 
     @staticmethod
     def _box(b) -> Optional[list]:
+        """Đổi bbox về list số nguyên (để trả JSON); None nếu không có bbox."""
         return [int(v) for v in b] if b else None
 
     def evidence_info(self, behavior: str) -> Optional[dict]:
@@ -225,6 +243,10 @@ class CameraWorker:
     # =========================================================================
 
     async def _tick(self):
+        """Một lượt của vòng lặp: (1) đảm bảo đã kết nối nguồn, (2) đọc một khung
+        (trong thread executor để không chặn event loop), (3) báo camera còn sống,
+        (4) cứ frame_skip khung thì phân tích một khung, (5) nghỉ detection_interval_ms.
+        """
         if self._cap is None or not self._cap.isOpened():
             await self._reconnect()
             if self._cap is None:
@@ -267,6 +289,9 @@ class CameraWorker:
         await asyncio.sleep(self.detection_interval_ms / 1000)
 
     async def _reconnect(self):
+        """Mở (lại) nguồn video bằng OpenCV + FFmpeg: RTSP của camera thật hoặc file
+        video; nếu nguồn là danh sách nhiều file thì mở file theo _source_idx.
+        """
         loop = asyncio.get_event_loop()
         try:
             # Nhiều file: mở file hiện tại trong danh sách (hết file thì _tick tăng chỉ số).
@@ -288,6 +313,7 @@ class CameraWorker:
             self._cap = None
 
     def _release_capture(self):
+        """Giải phóng VideoCapture hiện tại (nếu có)."""
         if self._cap is not None:
             try:
                 self._cap.release()
@@ -296,6 +322,7 @@ class CameraWorker:
         self._cap = None
 
     def _compute_fps(self):
+        """Tính FPS đọc khung thực tế, cập nhật mỗi 2 giây."""
         self._fps_frame_count += 1
         now = time.time()
         elapsed = now - self._last_fps_time
@@ -309,6 +336,10 @@ class CameraWorker:
     # =========================================================================
 
     async def _analyze_and_score(self, frame: np.ndarray):
+        """Phân tích một khung: chạy 3 mô hình (YOLOX: người/đồ vật, mô hình vũ khí,
+        MediaPipe Pose) dưới infer_lock (các camera dùng chung GPU lần lượt), lấy kết
+        quả âm thanh mới nhất, rồi chuyển sang _apply_detections để chấm điểm/cảnh báo.
+        """
         loop = asyncio.get_event_loop()
         timestamp = time.time()
 
@@ -330,12 +361,15 @@ class CameraWorker:
                                 timestamp: float):
         """Phần sau suy luận: lọc ngưỡng, xác nhận vũ khí, chấm điểm, bằng chứng, cảnh báo.
         Tách riêng để chế độ phát lại demo (vision/demo_replay.py) dùng lại đúng logic này."""
+        # B1. Pose: từ 33 điểm khớp suy ra hành vi (giơ tay, cầm vũ khí, cúi rạp, đe doạ)
         pose_dets = self._run_pose(frame, landmarks) if landmarks is not None else []
 
+        # B2. Lọc theo ngưỡng tin cậy (vũ khí và hành vi khác có ngưỡng riêng, đặt trong config/.env)
         weapon_thr = getattr(self.cfg, "detection_confidence_weapon", 0.50)
         normal_thr = getattr(self.cfg, "detection_confidence_normal", 0.65)
 
         def keep(d):
+            """Giữ phát hiện có độ tin cậy ≥ ngưỡng: ngưỡng vũ khí cho 'weapon', ngưỡng thường cho hành vi khác."""
             return d["confidence"] >= (weapon_thr if d["behavior"] == "weapon" else normal_thr)
 
         obj_dets = [d for d in obj_dets if keep(d)]
@@ -343,24 +377,30 @@ class CameraWorker:
         pose_dets = [d for d in pose_dets if keep(d)]
         audio_dets = [d for d in audio_dets if d["confidence"] >= normal_thr]
 
+        # B3. Giảm báo nhầm súng: bỏ box vũ khí trùng box điện thoại, rồi chỉ giữ
+        #     vũ khí lặp lại ở cùng vị trí qua nhiều khung (hoặc rất chắc chắn ≥ weapon_instant_conf)
         phone_boxes = list(phone_boxes) + [
             o["bbox"] for o in context.get("handheld_objects", []) if o["cls"] == "cell phone"
         ]
         weapon_dets = self._suppress_phone_weapons(weapon_dets, phone_boxes)
         weapon_dets = self._confirm_weapons(weapon_dets, timestamp)
 
+        # B4. Gắn mỗi hành vi với người thực hiện (box người YOLOX chồng lấn nhiều nhất)
         all_dets = obj_dets + weapon_dets + pose_dets
         self._attribute_to_persons(all_dets, context.get("persons", []))
 
+        # B5. Vẽ bbox, lưu overlay cho luồng HLS trực tiếp và khung bằng chứng cho từng hành vi
         annotated = self._draw_annotations(frame, all_dets, context)
         self._last_annotated_frame = annotated
         self._overlay = {"dets": all_dets, "context": context, "ts": time.time(), "w": frame.shape[1]}
         self._record_evidence(all_dets, annotated, timestamp, raw_frame=frame)
 
+        # B6. Chấm điểm hành vi trong cửa sổ 15 phút -> mức normal / attention / robbery
         total_score, alert_level, active_events = self._process_detections(all_dets, audio_dets, timestamp)
         self._current_score = total_score
         self._alert_level = alert_level
 
+        # B7. Tạo cảnh báo nếu đủ điều kiện, và đẩy trạng thái mới lên frontend qua WebSocket
         await self._maybe_trigger_alert(alert_level, total_score, active_events, timestamp)
         await self._push_status()
 
@@ -389,6 +429,7 @@ class CameraWorker:
             return weapons
 
         def overlap(w, p):
+            """Tỉ lệ diện tích box vũ khí w nằm trong box điện thoại p (0..1)."""
             ix = max(0, min(w[2], p[2]) - max(w[0], p[0]))
             iy = max(0, min(w[3], p[3]) - max(w[1], p[1]))
             area = max(1, (w[2] - w[0]) * (w[3] - w[1]))
@@ -409,6 +450,7 @@ class CameraWorker:
             history.popleft()
 
         def near(a, b):
+            """Hai box được coi là cùng một vật nếu tâm lệch nhau không quá 1,5 lần kích thước box."""
             ca = ((a[0] + a[2]) / 2, (a[1] + a[3]) / 2)
             cb = ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
             size = max(a[2] - a[0], a[3] - a[1], b[2] - b[0], b[3] - b[1])
@@ -472,6 +514,9 @@ class CameraWorker:
             }
 
     def _get_evidence(self, behaviors: list[str], max_age_s: float = 120.0) -> list[dict]:
+        """Lấy khung bằng chứng (≤ max_age_s giây) của các hành vi cho trước, sắp xếp
+        hành vi điểm cao nhất trước (vũ khí đứng đầu) — dùng làm ảnh cảnh báo.
+        """
         now = time.time()
         found = [
             self._evidence[b] for b in dict.fromkeys(behaviors)
@@ -494,12 +539,15 @@ class CameraWorker:
         lm = landmarks
 
         def vis(idx, min_vis=0.35):
+            """Điểm khớp idx có đủ rõ (visibility > min_vis) để dùng không."""
             return lm[idx].visibility > min_vis
 
         def ly(idx):
+            """Toạ độ y chuẩn hoá (0..1, gốc ở trên) của điểm khớp idx."""
             return lm[idx].y
 
         def lx(idx):
+            """Toạ độ x chuẩn hoá (0..1) của điểm khớp idx."""
             return lm[idx].x
 
         detections: list[dict] = []
@@ -522,6 +570,10 @@ class CameraWorker:
 
         # ── tư thế cầm vũ khí: tay thẳng, dài, cổ tay không ở vị trí nghỉ ──
         def arm_weapon_score(wrist, elbow, shoulder):
+            """Một cánh tay có dáng 'chĩa vũ khí' không: tay duỗi dài (≥ 0,9 lần chiều
+            cao thân), gần thẳng (khuỷu ít gập) và cổ tay nâng cao hơn giữa thân.
+            Trả về (có/không, độ tin cậy).
+            """
             if not (vis(wrist, 0.4) and vis(elbow, 0.4) and vis(shoulder, 0.4)):
                 return False, 0.0
             torso_h = abs(ly(MP_LEFT_HIP) - ly(MP_LEFT_SHOULDER)) + 1e-6
@@ -621,14 +673,17 @@ class CameraWorker:
         font = cv2.FONT_HERSHEY_SIMPLEX
 
         def sc(box):
+            """Đổi toạ độ box từ khung phân tích sang khung đang vẽ (nhân scale)."""
             return tuple(int(v * scale) for v in box)
 
         def ascii_text(text: str) -> str:
             # cv2.putText không vẽ được dấu tiếng Việt (ra "????") → bỏ dấu.
+            """Bỏ dấu tiếng Việt vì cv2.putText chỉ vẽ được ký tự ASCII."""
             text = text.replace("đ", "d").replace("Đ", "D")
             return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
 
         def put_label(text, x, y, color, scale=0.5):
+            """Vẽ nhãn chữ trắng trên nền màu tại (x, y)."""
             text = ascii_text(text)
             (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
             y = max(y, th + 6)
@@ -675,6 +730,15 @@ class CameraWorker:
     # =========================================================================
 
     def _process_detections(self, image_dets: list[dict], audio_dets: list[dict], now: float):
+        """CHẤM ĐIỂM HÀNH VI của camera.
+
+        - Mỗi hành vi (theo nguồn ảnh/âm thanh) được giữ trong cửa sổ 15 phút; gặp lại
+          thì làm mới thời gian và giữ độ tin cậy cao nhất.
+        - Tổng điểm = tổng điểm các hành vi đang hoạt động (bảng BEHAVIOR_SCORES).
+          Hành vi auto_robbery (vũ khí) đẩy thẳng điểm lên ngưỡng cướp.
+        - Mức: robbery (≥ threshold_robbery), attention (≥ threshold_attention), normal.
+        Trả về (tổng điểm, mức cảnh báo, danh sách hành vi đang hoạt động).
+        """
         if not self._session_active:
             cutoff = now - self._window_seconds
             expired = [k for k, v in self._active_behaviors.items() if v.get("timestamp", 0) < cutoff]
@@ -682,6 +746,7 @@ class CameraWorker:
                 del self._active_behaviors[k]
 
         def update(dets, source):
+            """Thêm/làm mới các phát hiện của một nguồn ('image' hoặc 'audio') vào _active_behaviors."""
             for det in dets:
                 behavior = det["behavior"]
                 info = BEHAVIOR_SCORES.get(behavior)
@@ -725,6 +790,11 @@ class CameraWorker:
     # =========================================================================
 
     async def _maybe_trigger_alert(self, alert_level, total_score, active_events, now):
+        """Quyết định có tạo cảnh báo không (chống báo động giả, chống spam):
+        - Đang có phiên cảnh báo: chỉ báo thêm một lần khi leo thang lên robbery.
+        - Chưa có phiên: bỏ qua trong thời gian cooldown; mức không phải normal phải
+          giữ nguyên ít nhất _confirmation_window giây mới mở phiên và báo.
+        """
         if self._session_active:
             # Đã có cảnh báo mở cho camera này — chỉ báo tiếp khi leo thang
             # lên robbery lần đầu (tránh gọi create_or_update_alert mỗi khung).
@@ -751,6 +821,10 @@ class CameraWorker:
         await self._trigger_alert(alert_level, total_score, active_events, now)
 
     async def _trigger_alert(self, alert_level, total_score, active_events, now):
+        """Tạo cảnh báo: chọn ảnh bằng chứng, lưu snapshot, dựng danh sách hành vi
+        (kèm bbox, thời điểm), tính mức nghiêm trọng rồi ghi DB và đẩy WebSocket qua
+        alert_service.create_or_update_alert.
+        """
         from services.alert_service import compute_severity, create_or_update_alert
 
         logger.warning("🚨 Camera %s: CẢNH BÁO %s | điểm %s", self.camera_id, alert_level, total_score)
@@ -793,6 +867,7 @@ class CameraWorker:
 
     @staticmethod
     def _evidence_banner(ev: dict):
+        """Ảnh bằng chứng có thanh chữ đỏ phía trên: tên hành vi, điểm cộng và độ tin cậy."""
         frame = ev["frame"].copy()
         tag = BEHAVIOR_TAGS.get(ev["behavior"], ev["behavior"].upper())
         score = _behavior_score(ev["behavior"])

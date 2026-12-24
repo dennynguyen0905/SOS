@@ -20,21 +20,28 @@ CHANNEL_ALERTS = "alerts"
 
 
 def camera_channel(camera_id: str) -> str:
+    """Tên kênh WebSocket riêng của một camera (trạng thái điểm/hành vi trực tiếp)."""
     return f"camera:{camera_id}"
 
 
 class ConnectionManager:
+    """Quản lý kết nối WebSocket theo kênh: kênh 'alerts' (cảnh báo mới cho mọi người
+    đang mở web) và kênh 'camera:<id>' (trạng thái trực tiếp của một camera).
+    """
     def __init__(self):
+        """Mỗi kênh là một tập các kết nối WebSocket; khoá để thêm/bớt an toàn."""
         self._channels: dict[str, set[WebSocket]] = defaultdict(set)
         self._lock = asyncio.Lock()
 
     async def connect(self, ws: WebSocket, channel: str = CHANNEL_ALERTS):
+        """Chấp nhận kết nối WebSocket và đưa vào kênh."""
         await ws.accept()
         async with self._lock:
             self._channels[channel].add(ws)
         logger.info("📡 WS vào kênh %s (tổng %d)", channel, len(self._channels[channel]))
 
     async def disconnect(self, ws: WebSocket, channel: str = CHANNEL_ALERTS):
+        """Bỏ kết nối khỏi kênh (khi trình duyệt đóng trang)."""
         async with self._lock:
             self._channels[channel].discard(ws)
 
@@ -56,6 +63,7 @@ class ConnectionManager:
                     self._channels[channel].discard(ws)
 
     def count(self, channel: str = CHANNEL_ALERTS) -> int:
+        """Số kết nối đang mở trong kênh."""
         return len(self._channels.get(channel, ()))
 
 

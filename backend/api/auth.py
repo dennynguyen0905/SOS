@@ -19,16 +19,19 @@ router = APIRouter(prefix="/api", tags=["auth"])
 
 
 class LoginRequest(BaseModel):
+    """Dữ liệu đăng nhập: tên đăng nhập + mật khẩu."""
     username: str
     password: str
 
 
 class ChangePasswordRequest(BaseModel):
+    """Dữ liệu đổi mật khẩu: mật khẩu cũ + mật khẩu mới."""
     current_password: str
     new_password: str
 
 
 def _user_payload(user: User) -> dict:
+    """Thông tin người dùng trả về frontend (kèm nhãn vai trò và danh sách quyền)."""
     role_info = ROLES.get(user.role, {})
     return {
         "id": user.id,
@@ -44,6 +47,7 @@ def _user_payload(user: User) -> dict:
 
 @router.post("/auth/login")
 async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    """POST /api/auth/login: kiểm tra mật khẩu (bcrypt), trả JWT và thông tin người dùng, ghi nhật ký đăng nhập."""
     result = await db.execute(
         select(User).where(User.username == body.username, User.is_active == True)  # noqa: E712
     )
@@ -71,6 +75,7 @@ async def login(body: LoginRequest, request: Request, db: AsyncSession = Depends
 
 @router.get("/auth/me")
 async def get_me(current_user: User = Depends(get_current_user)):
+    """GET /api/auth/me: thông tin người dùng đang đăng nhập."""
     return {**_user_payload(current_user), "last_login": current_user.last_login}
 
 
@@ -100,6 +105,7 @@ async def change_password(
 
 @router.get("/roles")
 async def get_roles(current_user: User = Depends(get_current_user)):
+    """GET /api/roles: danh sách vai trò và quyền (cho màn quản lý người dùng)."""
     return {
         "roles": [
             {"id": rid, "label": r["label"], "permissions": r["permissions"]}

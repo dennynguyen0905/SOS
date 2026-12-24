@@ -45,6 +45,7 @@ POSE_POINTS = sorted({i for e in POSE_EDGES for i in e})
 
 
 def label(img, text, x1, y1, color, scale):
+    """Vẽ nhãn chữ trắng trên nền màu ngay trên (hoặc dưới, nếu sát mép) góc box."""
     th = max(1, int(round(scale * 2)))
     (tw, tht), base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, scale, th)
     y = y1 - 4 if y1 - tht - 8 > 0 else y1 + tht + 6
@@ -53,12 +54,14 @@ def label(img, text, x1, y1, color, scale):
 
 
 def box(img, b, color, text, thick, scale):
+    """Vẽ một box kèm nhãn."""
     x1, y1, x2, y2 = map(int, b)
     cv2.rectangle(img, (x1, y1), (x2, y2), color, thick, cv2.LINE_AA)
     label(img, text, x1, y1, color, scale)
 
 
 async def build_yolox(device: str):
+    """Nạp YOLOX-s của backend (phát hiện người) trên GPU."""
     from config import Settings
     from vision.model_registry import ModelRegistry
     yolox = BACKEND / "yolox_s.pth"
@@ -72,6 +75,7 @@ async def build_yolox(device: str):
 
 
 def build_pose():
+    """Tạo MediaPipe PoseLandmarker (33 điểm khớp) chế độ ảnh tĩnh."""
     from mediapipe.tasks.python import BaseOptions
     from mediapipe.tasks.python import vision as mp_vision
     opts = mp_vision.PoseLandmarkerOptions(
@@ -84,6 +88,9 @@ def build_pose():
 
 
 def draw_pose(img, pose, pb, scale):
+    """Chạy pose trên vùng cắt quanh một người (nới 15% để không cụt tay chân) rồi vẽ
+    khung xương: nối các điểm khớp đủ rõ (visibility > 0,4) theo POSE_EDGES.
+    """
     import mediapipe as mp
     H, W = img.shape[:2]
     x1, y1, x2, y2 = pb
@@ -112,6 +119,9 @@ def draw_pose(img, pose, pb, scale):
 
 
 async def main():
+    """Đọc từng khung video gốc: YOLOX tìm người, mô hình vũ khí tìm súng/dao/vật cùn,
+    Pose vẽ khung xương cho từng người; ghi khung đã vẽ sang FFmpeg (H.264).
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("video")
     ap.add_argument("--out", required=True)

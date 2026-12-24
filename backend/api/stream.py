@@ -31,6 +31,7 @@ router = APIRouter(prefix="/api/cameras", tags=["stream"])
 
 
 async def _get_camera(db: AsyncSession, camera_id: str) -> Camera:
+    """Lấy camera theo mã; không có thì lỗi 404."""
     from sqlalchemy import select
     camera = (await db.execute(select(Camera).where(Camera.id == camera_id))).scalar_one_or_none()
     if not camera:
@@ -115,6 +116,7 @@ _thumb_cache: dict[str, tuple[float, bytes]] = {}
 
 
 def _encode_thumbnail(frame, max_width: int = _THUMB_MAX_WIDTH, quality: int = 70) -> Optional[bytes]:
+    """Thu nhỏ khung hình (≤ max_width) và mã hoá JPEG để làm ảnh xem trước camera."""
     import cv2
     h, w = frame.shape[:2]
     if w > max_width:
@@ -231,6 +233,7 @@ async def get_hls_playlist(
     authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET .../hls/playlist.m3u8: trả playlist HLS của camera (cần token xem luồng) để hls.js phát video."""
     await _get_camera(db, camera_id)
     _authorize_stream(camera_id, token, authorization)
 
@@ -251,6 +254,7 @@ async def get_hls_segment(
     authorization: Optional[str] = Header(None),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET .../hls/{segment}: trả một đoạn video .ts của luồng HLS (chặn tên file lạ để tránh đọc file ngoài thư mục)."""
     await _get_camera(db, camera_id)
     _authorize_stream(camera_id, token, authorization)
 

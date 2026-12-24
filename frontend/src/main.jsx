@@ -1,3 +1,7 @@
+/**
+ * Điểm vào của ứng dụng React: gắn App vào thẻ #root, bọc BrowserRouter (định tuyến) và
+ * AuthProvider (trạng thái đăng nhập dùng chung).
+ */
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'

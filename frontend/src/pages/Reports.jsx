@@ -1,3 +1,7 @@
+/**
+ * Trang 'Báo cáo': thống kê cảnh báo trong khoảng thời gian chọn (theo mức, trạng thái, cửa hàng,
+ * camera) và xuất toàn bộ cảnh báo ra file CSV.
+ */
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
@@ -111,6 +115,7 @@ const CSV_HEADERS = [
   'Mức nghiêm trọng', 'Điểm', 'Trạng thái', 'Kết quả xử lý',
 ]
 
+// Dựng nội dung CSV từ danh sách cảnh báo.
 function buildCsv(alerts) {
   const lines = [CSV_HEADERS.map(csvCell).join(',')]
   for (const a of alerts) {
@@ -123,6 +128,7 @@ function buildCsv(alerts) {
   return `﻿${lines.join('\r\n')}\r\n` // BOM để Excel đọc đúng tiếng Việt
 }
 
+// Tải file CSV về máy (thêm BOM để Excel đọc đúng tiếng Việt).
 function downloadCsv(alerts, rangeValue) {
   const blob = new Blob([buildCsv(alerts)], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(blob)
@@ -385,6 +391,7 @@ function orderedKeys(counts, order) {
   return known.concat(rest)
 }
 
+// Nút chọn khoảng thời gian.
 function RangeChip({ active, onClick, children }) {
   return (
     <button

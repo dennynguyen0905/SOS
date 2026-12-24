@@ -23,7 +23,12 @@ logger = logging.getLogger(__name__)
 
 
 class CameraSupervisor:
+    """Quản lý tất cả luồng camera trong MỘT tiến trình backend: nạp model một lần
+    (ModelRegistry dùng chung), tạo/dừng một CameraWorker (tác vụ asyncio) cho
+    mỗi camera có nguồn video, chia nhịp phân tích theo số camera.
+    """
     def __init__(self):
+        """Khởi tạo danh sách worker/tác vụ rỗng; model chưa được nạp."""
         self._workers: dict = {}
         self._tasks: dict[str, asyncio.Task] = {}
         self._models = None          # ModelRegistry, nạp một lần
@@ -37,6 +42,7 @@ class CameraSupervisor:
     # ── Nạp phần AI ───────────────────────────────────────────────────────────
 
     def _replay(self) -> dict:
+        """Đọc (một lần) cấu hình chế độ phát lại demo: camera nào phát video demo nào."""
         if self._replay_tracks is None:
             from vision.demo_replay import load_replay_tracks
             self._replay_tracks = load_replay_tracks(config)
@@ -79,9 +85,11 @@ class CameraSupervisor:
     # ── Thông tin ─────────────────────────────────────────────────────────────
 
     def get_worker(self, camera_id: str):
+        """Worker của một camera (None nếu camera không chạy)."""
         return self._workers.get(camera_id)
 
     def describe(self, camera_id: str) -> dict:
+        """Trạng thái một camera cho API: đang chạy không, AI có sẵn không, cộng trạng thái của worker."""
         worker = self._workers.get(camera_id)
         return {
             "running": worker is not None,
@@ -101,6 +109,7 @@ class CameraSupervisor:
         return config.detection_interval_ms * n
 
     def running_ids(self) -> list[str]:
+        """Danh sách mã các camera đang chạy."""
         return sorted(self._workers)
 
     # ── Dựng / dừng ───────────────────────────────────────────────────────────
@@ -130,6 +139,10 @@ class CameraSupervisor:
         return len(self._workers)
 
     async def _start_worker(self, camera: Camera) -> None:
+        """Tạo worker cho một camera (ReplayCameraWorker nếu camera có trong demo,
+        ngược lại CameraWorker thường), khởi động HLS rồi chạy vòng lặp phân tích
+        thành tác vụ asyncio nền.
+        """
         if camera.id in self._workers:
             return
         interval = camera.detection_interval_ms or self.effective_interval_ms()
@@ -160,6 +173,7 @@ class CameraSupervisor:
         logger.info("▶️  Luồng camera %s chạy (nhịp %dms)", camera.id, interval)
 
     async def stop_camera(self, camera_id: str) -> None:
+        """Dừng một camera: huỷ tác vụ phân tích và tắt worker (HLS, âm thanh)."""
         async with self._lock:
             task = self._tasks.pop(camera_id, None)
             worker = self._workers.pop(camera_id, None)
@@ -197,6 +211,7 @@ class CameraSupervisor:
         await self._start_worker(camera)
 
     async def stop_all(self) -> None:
+        """Dừng mọi camera và giải phóng model (gọi khi tắt backend)."""
         for camera_id in list(self._workers):
             await self.stop_camera(camera_id)
         if self._models is not None:

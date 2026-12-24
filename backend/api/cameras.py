@@ -29,6 +29,7 @@ router = APIRouter(prefix="/api/cameras", tags=["cameras"])
 
 
 class CameraCreate(BaseModel):
+    """Dữ liệu tạo camera mới (mã, tên, vị trí, cửa hàng, nguồn RTSP/file...)."""
     id: str
     name: str
     location: str
@@ -43,6 +44,7 @@ class CameraCreate(BaseModel):
 
 
 class CameraUpdate(BaseModel):
+    """Dữ liệu sửa camera (chỉ các trường được gửi mới đổi)."""
     name: Optional[str] = None
     location: Optional[str] = None
     store_id: Optional[str] = None
@@ -82,6 +84,7 @@ async def _open_alert_counts(db: AsyncSession) -> dict[str, tuple[int, Optional[
 
 
 async def _get_camera(db: AsyncSession, camera_id: str) -> Camera:
+    """Lấy camera theo mã; không có thì lỗi 404."""
     camera = (
         await db.execute(select(Camera).where(Camera.id == camera_id))
     ).scalar_one_or_none()
@@ -101,6 +104,7 @@ async def list_cameras(
     current_user: User = Depends(require_permission("view_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/cameras: danh sách camera (lọc cửa hàng, khu vực, online) kèm số cảnh báo đang mở và mức nghiêm trọng cao nhất."""
     query = select(Camera, Store).outerjoin(Store, Store.id == Camera.store_id)
     if store_id:
         query = query.where(Camera.store_id == store_id)
@@ -145,6 +149,7 @@ async def get_camera(
     current_user: User = Depends(require_permission("view_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """GET /api/cameras/{id}: chi tiết một camera và trạng thái phân tích trực tiếp (điểm, hành vi)."""
     camera = await _get_camera(db, camera_id)
     store = (
         await db.execute(select(Store).where(Store.id == camera.store_id))
@@ -168,6 +173,7 @@ async def create_camera(
     current_user: User = Depends(require_permission("manage_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """POST /api/cameras: thêm camera, sinh khoá webhook (chỉ trả về một lần); có nguồn video thì khởi động luồng phân tích ngay."""
     existing = (
         await db.execute(select(Camera).where(Camera.id == body.id))
     ).scalar_one_or_none()
@@ -204,6 +210,7 @@ async def update_camera(
     current_user: User = Depends(require_permission("manage_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """PUT /api/cameras/{id}: sửa camera; đổi nguồn video, bật/tắt hoặc đổi nhịp phân tích thì khởi động lại luồng phân tích."""
     camera = await _get_camera(db, camera_id)
     changes = body.model_dump(exclude_unset=True)
     for field, value in changes.items():
@@ -227,6 +234,7 @@ async def delete_camera(
     current_user: User = Depends(require_permission("manage_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """DELETE /api/cameras/{id}: dừng luồng phân tích và xoá camera."""
     camera = await _get_camera(db, camera_id)
     await supervisor.stop_camera(camera_id)
     await db.delete(camera)
@@ -244,6 +252,7 @@ async def regenerate_webhook_key(
     current_user: User = Depends(require_permission("manage_cameras")),
     db: AsyncSession = Depends(get_db),
 ):
+    """POST /api/cameras/{id}/regenerate-key: tạo khoá webhook mới cho thiết bị bên ngoài gửi cảnh báo."""
     camera = await _get_camera(db, camera_id)
     new_key = generate_webhook_key()
     camera.webhook_key = new_key

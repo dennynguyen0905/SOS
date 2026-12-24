@@ -20,10 +20,12 @@ JSONType = JSON().with_variant(JSONB(), "postgresql")
 
 
 class Base(DeclarativeBase):
+    """Lớp gốc của mọi bảng SQLAlchemy."""
     pass
 
 
 class User(Base):
+    """Bảng người dùng: tài khoản, mật khẩu đã băm bcrypt, vai trò (quyền), cửa hàng được phân công."""
     __tablename__ = "users"
 
     id = Column(String(36), primary_key=True)
@@ -59,6 +61,7 @@ class Store(Base):
 
 
 class Camera(Base):
+    """Bảng camera: tên, vị trí, cửa hàng, nguồn video (RTSP/file), trạng thái online và lần heartbeat cuối."""
     __tablename__ = "cameras"
 
     id = Column(String(50), primary_key=True)
@@ -87,6 +90,9 @@ class Camera(Base):
 
 
 class Alert(Base):
+    """Bảng cảnh báo: camera, mức (attention/robbery), điểm, mức nghiêm trọng 1-3, các hành vi
+    (kèm bbox), ảnh bằng chứng, trạng thái xử lý (mở/đang xử lý/đã đóng) và người xử lý.
+    """
     __tablename__ = "alerts"
 
     id = Column(String(36), primary_key=True)
@@ -133,6 +139,7 @@ class Alert(Base):
 
 
 class AuditLog(Base):
+    """Bảng nhật ký thao tác của người dùng (đăng nhập, xử lý cảnh báo, sửa camera...)."""
     __tablename__ = "audit_logs"
 
     id = Column(Integer, primary_key=True, autoincrement=True)

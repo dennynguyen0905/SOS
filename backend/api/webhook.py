@@ -60,6 +60,9 @@ async def receive_alert(
     x_camera_id: Optional[str] = Header(None, alias="X-Camera-ID"),
     db: AsyncSession = Depends(get_db),
 ):
+    """POST /api/webhook/alert: nhận cảnh báo từ thiết bị ngoài (camera AI khác, nút bấm khẩn cấp)
+    có khoá X-Webhook-Key hợp lệ, rồi tạo cảnh báo như camera nội bộ.
+    """
     camera_data = payload.get("camera", {}) or {}
     camera_id = camera_data.get("id") or x_camera_id
     if not camera_id:

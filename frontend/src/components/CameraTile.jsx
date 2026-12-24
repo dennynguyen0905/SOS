@@ -1,3 +1,7 @@
+/**
+ * Ô xem trước một camera trong lưới camera: ảnh thu nhỏ làm mới định kỳ, tên, trạng thái online
+ * và số cảnh báo đang mở; bấm vào để mở trang xem trực tiếp.
+ */
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { fetchThumbnail } from '../api'
@@ -52,6 +56,7 @@ function useThumbnail(cameraId) {
   return { thumb, failed }
 }
 
+// Ô camera: ảnh xem trước + thông tin trạng thái.
 export default function CameraTile({ camera, aspect = '16/10' }) {
   const { thumb, failed } = useThumbnail(camera.id)
   const hasAlert = (camera.open_alerts || 0) > 0

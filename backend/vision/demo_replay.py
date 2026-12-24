@@ -39,6 +39,7 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 
 
 def _resolve(p: str) -> Path:
+    """Đường dẫn tương đối trong replay.json được tính từ thư mục backend."""
     q = Path(p)
     return q if q.is_absolute() else BACKEND_DIR / q
 
@@ -75,6 +76,9 @@ class ReplayCameraWorker(CameraWorker):
     """CameraWorker không suy luận: phát video demo + đưa lại sự kiện theo thời gian video."""
 
     def __init__(self, *args, track: dict, **kwargs):
+        """Nạp dòng thời gian đã phân tích trước của camera (demo/CAM-xx.json):
+        các bước phát hiện theo giây trong video, và các đoạn có vũ khí kèm ảnh cảnh báo chọn sẵn.
+        """
         super().__init__(*args, **kwargs)
         self._video_path = str(track["video"])
         tl = json.loads(Path(track["timeline"]).read_text(encoding="utf-8"))
@@ -125,6 +129,9 @@ class ReplayCameraWorker(CameraWorker):
     # ── Vòng đời ──────────────────────────────────────────────────────────────
 
     async def start(self):
+        """Phát video demo thành luồng HLS (lặp vô hạn) và ghi mốc thời gian bắt đầu
+        để đồng bộ sự kiện với video người xem đang thấy.
+        """
         hls_dir = os.path.join(self.cfg.hls_output_dir, self.camera_id)
         os.makedirs(hls_dir, exist_ok=True)
         os.makedirs(os.path.join(self.cfg.snapshot_dir, self.camera_id), exist_ok=True)
@@ -134,10 +141,12 @@ class ReplayCameraWorker(CameraWorker):
         self._t0 = time.time()
 
     async def stop(self):
+        """Tắt FFmpeg phát video demo."""
         if self._hls:
             await self._hls.stop()
 
     def status(self) -> dict:
+        """Trạng thái như camera thật, thêm cờ demo_replay=True để frontend biết đây là phát lại."""
         st = super().status()
         st["is_connected"] = bool(self._hls and self._hls.is_running)
         st["fps"] = round(self._video_fps, 1)
@@ -147,6 +156,7 @@ class ReplayCameraWorker(CameraWorker):
     # ── Phát lại ──────────────────────────────────────────────────────────────
 
     def _frame(self, rel: Optional[str]) -> np.ndarray:
+        """Đọc ảnh khung đã lưu sẵn (có bộ nhớ đệm); không có thì dùng khung gần nhất hoặc ảnh đen."""
         if rel:
             if rel not in self._frame_cache:
                 img = cv2.imread(str(self._timeline_dir / rel))
@@ -163,6 +173,7 @@ class ReplayCameraWorker(CameraWorker):
         return self._blank
 
     def _viewers(self) -> int:
+        """Số kết nối WebSocket đang mở (số người đang mở web)."""
         try:
             from services.ws_manager import ws_manager
             return ws_manager.count()
@@ -181,6 +192,10 @@ class ReplayCameraWorker(CameraWorker):
             self.end_alert_session()
 
     async def _tick(self):
+        """Thay cho việc đọc camera thật: tính thời điểm hiện tại trong video
+        (trừ độ trễ HLS ~8 s), sang vòng mới thì xoá trạng thái, rồi đưa lại mọi
+        bước phát hiện có thời điểm ≤ thời điểm hiện tại.
+        """
         if self._t0 is None:
             await asyncio.sleep(0.5)
             return
@@ -216,6 +231,9 @@ class ReplayCameraWorker(CameraWorker):
     async def _replay_step(self, step: dict, now: float):
         # Chỉ đưa lại phát hiện VŨ KHÍ (đúng thứ video hiển thị vẽ box); khung dùng làm
         # bằng chứng là khung của chính video hiển thị tại thời điểm đó.
+        """Đưa lại một bước phát hiện đã tính trước vào đúng pipeline của camera thật
+        (_apply_detections: ngưỡng, xác nhận vũ khí, chấm điểm, cảnh báo).
+        """
         frame = self._frame(step.get("display_frame"))
         self._frame_count += 1
         self._last_raw_frame = frame
@@ -230,13 +248,16 @@ class ReplayCameraWorker(CameraWorker):
     # ── Ảnh: dùng nguyên khung video hiển thị, không vẽ thêm ─────────────────
 
     def _draw_annotations(self, frame, detections, context, scale: float = 1.0, copy: bool = True):
+        """Khung lấy từ video đã vẽ sẵn bbox nên không vẽ thêm."""
         return frame.copy() if copy else frame
 
     @staticmethod
     def _evidence_banner(ev: dict):
+        """Ảnh bằng chứng giữ nguyên khung video, không thêm thanh chữ."""
         return ev["frame"].copy()
 
     def evidence_info(self, behavior: str):
+        """Như camera thật nhưng bỏ bbox để frontend không vẽ đè lên box đã có trong ảnh."""
         info = super().evidence_info(behavior)
         if info:
             # Khung đã có box vẽ sẵn → frontend không vẽ đè thêm box.
@@ -265,6 +286,9 @@ class ReplayCameraWorker(CameraWorker):
 
     async def _maybe_trigger_alert(self, alert_level, total_score, active_events, now):
         # Video ngắn lặp liên tục: giãn cảnh báo theo demo_alert_gap_s và chỉ ghi khi có người xem.
+        """Video ngắn lặp liên tục nên giãn cảnh báo: mỗi camera cách nhau ít nhất
+        demo_alert_gap_s giây và chỉ ghi cảnh báo khi có người đang mở web.
+        """
         if not self._session_active:
             if now - self._last_session_at < getattr(self.cfg, "demo_alert_gap_s", 90.0):
                 return

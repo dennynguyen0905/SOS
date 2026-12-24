@@ -1,8 +1,12 @@
+/**
+ * Trang 'Cài đặt': gom các thẻ Tài khoản, Người dùng và Khoá camera (hiện theo quyền).
+ */
 import { useAuth } from '../auth/AuthContext'
 import SettingsAccount from '../components/SettingsAccount'
 import SettingsUsers from '../components/SettingsUsers'
 import SettingsCameraKeys from '../components/SettingsCameraKeys'
 
+// Bố cục trang cài đặt.
 export default function Settings() {
   const { hasPermission } = useAuth()
 

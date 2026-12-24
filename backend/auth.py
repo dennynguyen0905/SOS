@@ -23,10 +23,12 @@ security = HTTPBearer()
 
 
 def hash_password(password: str) -> str:
+    """Băm mật khẩu bằng bcrypt (có salt ngẫu nhiên) trước khi lưu DB."""
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt()).decode()
 
 
 def verify_password(plain: str, hashed: str) -> bool:
+    """So mật khẩu người dùng nhập với bản băm trong DB."""
     try:
         return bcrypt.checkpw(plain.encode(), hashed.encode())
     except Exception:
@@ -34,6 +36,7 @@ def verify_password(plain: str, hashed: str) -> bool:
 
 
 def create_access_token(user_id: str, username: str, role: str) -> str:
+    """Tạo JWT đăng nhập chứa mã người dùng, tên, vai trò và hạn dùng."""
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
@@ -46,6 +49,7 @@ def create_access_token(user_id: str, username: str, role: str) -> str:
 
 
 def decode_token(token: str) -> dict:
+    """Giải mã và kiểm tra chữ ký/hạn của JWT; sai thì trả lỗi 401."""
     try:
         return jwt.decode(token, config.jwt_secret, algorithms=[config.jwt_algorithm])
     except JWTError:
@@ -70,6 +74,7 @@ async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Security(security),
     db: AsyncSession = Depends(get_db),
 ) -> User:
+    """Dependency của FastAPI: lấy người dùng đang đăng nhập từ header Authorization: Bearer <JWT>."""
     payload = decode_token(credentials.credentials)
     result = await db.execute(
         select(User).where(User.id == payload.get("sub"), User.is_active == True)  # noqa: E712
@@ -84,16 +89,20 @@ async def get_current_user(
 
 
 def _perms(user: User) -> list:
+    """Danh sách quyền của vai trò người dùng (bảng ROLES trong config)."""
     return ROLES.get(user.role, {}).get("permissions", []) or []
 
 
 def has_permission(user: User, permission: str) -> bool:
+    """Người dùng có quyền này không ('*' = toàn quyền)."""
     perms = _perms(user)
     return "*" in perms or permission in perms
 
 
 def require_permission(permission: str):
+    """Tạo dependency chặn API nếu người dùng thiếu quyền (lỗi 403)."""
     async def check(current_user: User = Depends(get_current_user)) -> User:
+        """Kiểm tra quyền của người dùng hiện tại."""
         if not has_permission(current_user, permission):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -128,7 +137,9 @@ def verify_stream_token(token: Optional[str], camera_id: str) -> bool:
 
 
 def require_any_permission(*permissions: str):
+    """Như require_permission nhưng chỉ cần có MỘT trong các quyền."""
     async def check(current_user: User = Depends(get_current_user)) -> User:
+        """Kiểm tra người dùng có ít nhất một quyền trong danh sách."""
         if not any(has_permission(current_user, p) for p in permissions):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

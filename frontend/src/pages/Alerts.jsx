@@ -1,3 +1,8 @@
+/**
+ * Trang 'Cảnh báo': danh sách cảnh báo có bộ lọc (trạng thái, mức, độ nghiêm trọng, cửa hàng,
+ * ngày), cập nhật trực tiếp qua WebSocket; bên phải là chi tiết cảnh báo (ảnh bằng chứng,
+ * hành vi, bản đồ) và các nút xử lý: Nhận xử lý / Xác nhận / Báo nhầm / Đã xử lý.
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api, openAlertsSocket } from '../api'
@@ -43,6 +48,7 @@ const ACTIONS = [
   { key: 'resolve', label: 'Đã xử lý', from: ['new', 'reviewing', 'confirmed'], perms: ['acknowledge_alerts'], variant: 'ok', withNote: true },
 ]
 
+// Gọi API tương ứng với nút xử lý cảnh báo.
 function runAction(key, id, notes) {
   const n = notes && notes.trim() ? notes.trim() : undefined
   switch (key) {
@@ -60,6 +66,7 @@ const fmtDateTime = (ts) => (ts
 
 // <input type="date"> trả 'YYYY-MM-DD' theo giờ địa phương → epoch giây.
 function dayStart(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 0, 0, 0, 0).getTime() / 1000 }
+// Mốc 23:59:59 của một ngày để lọc 'đến ngày'.
 function dayEnd(s) { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d, 23, 59, 59, 999).getTime() / 1000 }
 
 // /snapshots/... là thư mục tĩnh công khai (không cần token) và là đường dẫn
@@ -70,6 +77,7 @@ function snapshotSrc(path) {
   return `${API_BASE}${path}`
 }
 
+// Trang cảnh báo: tải danh sách theo bộ lọc, nghe cảnh báo mới, mở chi tiết theo URL /alerts/:id.
 export default function Alerts() {
   const { id: selectedId } = useParams()
   const location = useLocation()
@@ -401,6 +409,7 @@ const ROW_GRID = {
 }
 const BTN_BASE = { minHeight: 40, padding: '0 16px', border: 0 }
 
+// Ô lọc có nhãn.
 function FilterField({ id, label, children }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -410,6 +419,7 @@ function FilterField({ id, label, children }) {
   )
 }
 
+// Nhãn màu trạng thái xử lý.
 function StatusPill({ status }) {
   const m = STATUS_META[status] || { label: status || '—', bg: '#F1F5F9', color: '#475569' }
   return (
@@ -419,6 +429,7 @@ function StatusPill({ status }) {
   )
 }
 
+// Nhãn màu mức cảnh báo (chú ý / cướp).
 function LevelPill({ level }) {
   const robbery = level === 'robbery'
   return (

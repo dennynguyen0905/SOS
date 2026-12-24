@@ -68,6 +68,9 @@ class ModelRegistry:
     """Model nặng, dùng chung cho mọi `CameraWorker`."""
 
     def __init__(self, config):
+        """Chỉ khai báo các chỗ chứa model (chưa nạp gì). Model được nạp một lần trong
+        load() khi backend khởi động, rồi dùng chung cho mọi camera.
+        """
         self.config = config
         # Khoá suy luận — giữ trong lúc gọi model dùng chung (YOLOX, weapon,
         # audio). Mỗi CameraWorker tự chiếm khoá này trước khi infer.
@@ -176,6 +179,10 @@ class ModelRegistry:
         self._yolox_model = model
 
     async def _init_weapon_detector(self, loop):
+        """Nạp mô hình phát hiện vũ khí riêng (súng/dao, Ultralytics YOLOv8 hoặc YOLOX).
+        Nạp lỗi thì quay về dùng các lớp COCO của YOLOX (knife, baseball bat...) nếu
+        weapon_coco_fallback bật.
+        """
         from vision.weapon_detector import WeaponDetector
 
         if not getattr(self.config, "weapon_model_enabled", True):
@@ -228,6 +235,7 @@ class ModelRegistry:
             from mediapipe.tasks.python import vision as mp_vision
 
             def _load():
+                """Tạo PoseLandmarker chế độ IMAGE (không giữ trạng thái giữa các khung nên dùng chung được cho nhiều camera)."""
                 options = mp_vision.PoseLandmarkerOptions(
                     base_options=BaseOptions(model_asset_path=path),
                     running_mode=mp_vision.RunningMode.IMAGE,
@@ -260,6 +268,7 @@ class ModelRegistry:
                 from transformers import ASTForAudioClassification, AutoFeatureExtractor
 
                 def _load_ast():
+                    """Nạp mô hình âm thanh AST (Audio Spectrogram Transformer) và bộ trích đặc trưng từ thư mục cục bộ."""
                     model = ASTForAudioClassification.from_pretrained(audio_dir)
                     model.eval()
                     device = (
@@ -465,6 +474,9 @@ class ModelRegistry:
         return self._classify_audio_librosa(audio, sample_rate)
 
     def _classify_audio_ast(self, audio: np.ndarray, sr: int) -> list[dict]:
+        """Phân loại 1 đoạn âm thanh bằng AST: đổi về 16 kHz, lấy xác suất các nhãn
+        AudioSet (tiếng súng, tiếng nổ, la hét...), trả về các sự kiện vượt ngưỡng kèm mức dB.
+        """
         import torch
 
         rms = float(np.sqrt(np.mean(audio ** 2)))
@@ -506,6 +518,9 @@ class ModelRegistry:
         return detections
 
     def _classify_audio_panns(self, audio: np.ndarray) -> list[dict]:
+        """Phân loại âm thanh bằng PANNs (dự phòng khi không có AST): lấy xác suất lớn
+        nhất của nhóm nhãn tiếng súng / kính vỡ / la hét, giữ nhóm nào > 0,15.
+        """
         rms = float(np.sqrt(np.mean(audio ** 2)))
         db_level = float(20 * np.log10(max(rms, 1e-10)))
         probs = self._audio_tagger.inference(audio[np.newaxis, :])[0][0]

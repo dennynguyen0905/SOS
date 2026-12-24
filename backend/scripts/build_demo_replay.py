@@ -32,6 +32,7 @@ from vision.model_registry import ModelRegistry  # noqa: E402
 
 
 def jsonable(o):
+    """Đổi tuple/numpy trong kết quả phát hiện thành kiểu JSON thường để ghi file."""
     if isinstance(o, dict):
         return {str(k): jsonable(v) for k, v in o.items()}
     if isinstance(o, (list, tuple)):
@@ -51,6 +52,9 @@ YOLOX_WEIGHTS = Path(r"C:/Denny/trainCV/SOS/backend/yolox_s.pth")  # file .pth k
 
 
 async def build_models(weights: str, imgsz: int, device: str):
+    """Nạp ModelRegistry của backend (YOLOX trên GPU + mô hình vũ khí chỉ định) để phân
+    tích video giống hệt pipeline web.
+    """
     yw = BACKEND_DIR / "yolox_s.pth"
     s = Settings(_env_file=None, yolox_weights=str(yw if yw.exists() else YOLOX_WEIGHTS), yolox_device=device, weapon_device=device, weapon_model_type="ultralytics",
                  weapon_weights=weights, weapon_input_size=[imgsz, imgsz],
@@ -64,6 +68,9 @@ async def build_models(weights: str, imgsz: int, device: str):
 
 
 def encode_display(src: Path, dst: Path, max_w: int = 1280):
+    """Mã hoá video hiển thị cho luồng HLS: ≤ 1280 px, H.264, keyframe mỗi 2 giây
+    (khớp độ dài đoạn HLS), không âm thanh.
+    """
     cap = cv2.VideoCapture(str(src))
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     cap.release()
@@ -102,6 +109,10 @@ def preview_weapons(pm: dict, frame) -> list[dict]:
 
 def analyse(m: ModelRegistry, cam: str, video: Path, display: Path, out: Path, hz: float,
             max_w: int = 1280, preview_model: dict | None = None) -> dict:
+    """Phân tích một video gốc: cứ ~1/hz giây lấy một khung, chạy YOLOX + mô hình vũ khí,
+    thu về ≤ 1280 px (thu cả toạ độ box), lưu khung của video hiển thị ở bước có vũ khí.
+    Trả về dòng thời gian {duration, fps, frame_w, frame_h, steps: [...]}.
+    """
     cap = cv2.VideoCapture(str(video))
     dcap = cv2.VideoCapture(str(display))  # video hiển thị (đã vẽ bbox), cùng số frame với video gốc
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
@@ -207,6 +218,9 @@ def alert_clusters(pm: dict, cam: str, video: Path, display: Path, out: Path, tl
 
 
 async def main():
+    """Đọc tham số, nạp model, phân tích từng camera (--track CAM VIDEO_GOC VIDEO_HIEN_THI),
+    ghi demo/CAM.json + video + khung ảnh, cuối cùng ghi demo/replay.json.
+    """
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="demo")
     ap.add_argument("--track", nargs=3, action="append", metavar=("CAM", "ORIGINAL", "DISPLAY"), required=True)

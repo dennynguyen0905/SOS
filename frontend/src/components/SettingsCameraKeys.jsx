@@ -1,3 +1,7 @@
+/**
+ * Thẻ 'Khoá camera' trong trang Cài đặt: danh sách camera và khoá webhook (thiết bị ngoài dùng
+ * khoá này để gửi cảnh báo vào hệ thống); cho phép tạo khoá mới.
+ */
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import {
@@ -6,6 +10,7 @@ import {
 
 const COLS = 'minmax(0,1.6fr) minmax(0,1.6fr) 110px minmax(0,1.8fr) 170px'
 
+// Bảng camera kèm khoá webhook (đã che bớt).
 export default function SettingsCameraKeys() {
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -86,6 +91,7 @@ export default function SettingsCameraKeys() {
   )
 }
 
+// Hộp thoại xác nhận tạo khoá mới (khoá cũ hết hiệu lực ngay).
 function RotateDialog({ camera, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
@@ -121,6 +127,7 @@ function RotateDialog({ camera, onClose, onDone }) {
   )
 }
 
+// Hiện khoá mới đúng một lần để người quản trị sao chép.
 function NewKeyDialog({ camera, keyValue, onClose }) {
   const [copied, setCopied] = useState(null) // null | 'ok' | 'fail'
 

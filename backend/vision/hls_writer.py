@@ -34,6 +34,7 @@ class HLSWriter:
     """
 
     def __init__(self, rtsp_url: str, output_dir: str):
+        """rtsp_url: nguồn camera (RTSP/HTTP hoặc file video); output_dir: thư mục ghi stream.m3u8 + các đoạn .ts."""
         self.rtsp_url = rtsp_url
         self._output_dir = output_dir
         self._proc: Optional[asyncio.subprocess.Process] = None
@@ -43,6 +44,7 @@ class HLSWriter:
         self._segment_dir: Optional[Path] = None
 
     async def start(self):
+        """Xoá đoạn HLS cũ, chạy FFmpeg và một tác vụ theo dõi để tự khởi động lại FFmpeg nếu nó chết."""
         if self._running:
             return
         self._segment_dir = Path(self._output_dir)
@@ -63,6 +65,7 @@ class HLSWriter:
             raise
 
     async def stop(self):
+        """Dừng tác vụ theo dõi và tắt FFmpeg (terminate, quá 5 giây thì kill)."""
         self._running = False
         if self._monitor_task:
             self._monitor_task.cancel()
@@ -85,6 +88,7 @@ class HLSWriter:
 
     @property
     def playlist_path(self) -> Optional[Path]:
+        """Đường dẫn stream.m3u8 nếu đã được tạo (frontend dùng hls.js đọc file này)."""
         if self._segment_dir:
             p = self._segment_dir / "stream.m3u8"
             return p if p.exists() else None
@@ -92,22 +96,27 @@ class HLSWriter:
 
     @property
     def segment_dir(self) -> Optional[Path]:
+        """Thư mục chứa playlist và các đoạn .ts."""
         return self._segment_dir
 
     @property
     def is_running(self) -> bool:
+        """FFmpeg còn đang chạy không."""
         return self._running and self._proc is not None and self._proc.returncode is None
 
     @property
     def uptime_seconds(self) -> float:
+        """Số giây từ lúc bắt đầu ghi HLS."""
         return time.time() - self._start_time if self._start_time else 0
 
     def is_ready(self) -> bool:
+        """Đã có ít nhất một đoạn .ts (frontend có thể bắt đầu phát)."""
         if not self._segment_dir:
             return False
         return any(self._segment_dir.glob("*.ts"))
 
     async def _spawn_ffmpeg(self):
+        """Chạy tiến trình FFmpeg ghi HLS với lệnh do _build_ffmpeg_cmd dựng."""
         playlist_file = str(self._segment_dir / "stream.m3u8")
         segment_pattern = str(self._segment_dir / "seg%05d.ts")
         cmd = self._build_ffmpeg_cmd(playlist_file, segment_pattern)
@@ -116,6 +125,9 @@ class HLSWriter:
         )
 
     def _build_ffmpeg_cmd(self, playlist_file: str, segment_pattern: str) -> list[str]:
+        """Dựng lệnh FFmpeg chế độ copy (không mã hoá lại video, rất nhẹ CPU): đọc RTSP
+        qua TCP hoặc file cục bộ (-re, lặp vô hạn), cắt đoạn HLS 2 giây, giữ vài đoạn gần nhất.
+        """
         cmd = ["ffmpeg", "-loglevel", "warning"]
         if is_local_file(self.rtsp_url):
             # Nguồn là file video cục bộ (demo/test): phát đúng tốc độ thật (-re),
@@ -211,12 +223,14 @@ class AnnotatedHLSWriter(HLSWriter):
     """
 
     def __init__(self, rtsp_url: str, output_dir: str, frame_filter=None):
+        """frame_filter(frame, out_w) -> frame: hàm vẽ bbox lên từng khung trước khi mã hoá (CameraWorker._overlay_live)."""
         super().__init__(rtsp_url, output_dir)
         self._frame_filter = frame_filter
         self._proc_in: Optional[asyncio.subprocess.Process] = None
         self._pump_task: Optional[asyncio.Task] = None
 
     async def _probe_size(self) -> tuple[int, int]:
+        """Dùng ffprobe đọc kích thước video nguồn (để tính kích thước khung đầu ra)."""
         try:
             p = await asyncio.create_subprocess_exec(
                 "ffprobe", "-v", "error", "-select_streams", "v:0",
@@ -231,6 +245,10 @@ class AnnotatedHLSWriter(HLSWriter):
             return 1280, 720
 
     async def _spawn_ffmpeg(self):
+        """Dựng đường ống 2 FFmpeg: FFmpeg #1 giải mã nguồn ra khung thô (rawvideo) ->
+        Python vẽ bbox lên từng khung -> FFmpeg #2 mã hoá H.264 và ghi HLS.
+        Video được thu về tối đa ANNOTATED_MAX_WIDTH để giảm tải CPU.
+        """
         await self._kill_pipeline()
         src_w, src_h = await self._probe_size()
         out_w = min(src_w, ANNOTATED_MAX_WIDTH) // 2 * 2
@@ -300,6 +318,7 @@ class AnnotatedHLSWriter(HLSWriter):
                         pass
 
     async def _kill_pipeline(self):
+        """Dừng tác vụ bơm khung và cả hai tiến trình FFmpeg của đường ống."""
         if self._pump_task:
             self._pump_task.cancel()
             try:
@@ -316,6 +335,7 @@ class AnnotatedHLSWriter(HLSWriter):
         self._proc_in = None
 
     async def stop(self):
+        """Dừng đường ống vẽ bbox rồi dừng phần chung của HLSWriter."""
         self._running = False
         await self._kill_pipeline()
         await super().stop()

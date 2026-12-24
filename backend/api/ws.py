@@ -30,6 +30,7 @@ WS_UNAUTHORIZED = 1008
 
 
 async def _authorize(ws: WebSocket, token: Optional[str]) -> Optional[dict]:
+    """Kiểm tra JWT gửi qua query ?token= của kết nối WebSocket; sai thì đóng kết nối."""
     payload = decode_token_optional(token)
     if payload is None:
         # Giai đoạn chuyển tiếp: cho qua nếu tắt bắt buộc xác thực, để frontend
@@ -44,6 +45,7 @@ async def _authorize(ws: WebSocket, token: Optional[str]) -> Optional[dict]:
 
 @router.websocket("/ws/alerts")
 async def alerts_websocket(websocket: WebSocket, token: Optional[str] = Query(None)):
+    """WebSocket /ws/alerts: đẩy cảnh báo mới và trạng thái camera tới mọi trang web đang mở."""
     user = await _authorize(websocket, token)
     if user is None:
         return
@@ -71,6 +73,7 @@ async def alerts_websocket(websocket: WebSocket, token: Optional[str] = Query(No
 async def camera_websocket(
     websocket: WebSocket, camera_id: str, token: Optional[str] = Query(None)
 ):
+    """WebSocket /ws/cameras/{id}: đẩy điểm và hành vi phát hiện trực tiếp của một camera."""
     user = await _authorize(websocket, token)
     if user is None:
         return

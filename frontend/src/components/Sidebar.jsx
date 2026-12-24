@@ -1,3 +1,7 @@
+/**
+ * Thanh điều hướng bên trái: logo, các trang chính, huy hiệu số cảnh báo đang mở và thông tin
+ * người dùng đang đăng nhập.
+ */
 import { NavLink } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
@@ -40,6 +44,7 @@ const NAV_ICONS = {
   ),
 }
 
+// Kiểu hiển thị mục menu (đậm khi đang ở trang đó).
 const navStyle = (active) => ({
   display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px',
   borderRadius: 12, fontSize: 14, fontWeight: active ? 600 : 500,
@@ -47,6 +52,7 @@ const navStyle = (active) => ({
   color: active ? '#FFFFFF' : 'var(--sidebar-text)',
 })
 
+// Một mục menu có biểu tượng, nhãn và huy hiệu.
 function NavItem({ to, icon, label, badge }) {
   return (
     <NavLink to={to} className="snav" style={({ isActive }) => navStyle(isActive)}>
@@ -61,6 +67,7 @@ function NavItem({ to, icon, label, badge }) {
   )
 }
 
+// Thanh bên: danh sách mục menu (mục đang mở được tô đậm) và tên + vai trò người dùng.
 export default function Sidebar({ openAlertCount = 0 }) {
   const { user } = useAuth()
   const initials = (user?.full_name || user?.username || '??').slice(0, 2).toUpperCase()

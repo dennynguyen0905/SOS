@@ -1,3 +1,8 @@
+/**
+ * Trang xem trực tiếp một camera: phát luồng HLS bằng hls.js (xin token xem luồng trước),
+ * bảng điểm rủi ro và các hành vi đang phát hiện (cập nhật qua WebSocket /ws/cameras/:id),
+ * ảnh bằng chứng, nút báo động khẩn và nút xử lý cảnh báo đang mở của camera.
+ */
 import { useEffect, useRef, useState, useCallback } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import Hls from 'hls.js'
@@ -6,6 +11,7 @@ import { Breadcrumb, ScoreMeter } from '../components/Common'
 import { SeverityBadge } from '../components/StatusBadge'
 import { EvidenceThumb, EvidenceLightbox, fmtTime } from '../components/EvidenceImage'
 
+// Tải thông tin camera, mở WebSocket trạng thái và gắn trình phát HLS.
 export default function CameraPage() {
   const { id } = useParams()
   const navigate = useNavigate()
@@ -327,6 +333,7 @@ export default function CameraPage() {
   )
 }
 
+// Lớp phủ 'đang kết nối' khi luồng video chưa phát.
 function ConnectingOverlay() {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, color: '#CBD5E1' }}>
@@ -336,6 +343,7 @@ function ConnectingOverlay() {
   )
 }
 
+// Lớp phủ báo lỗi luồng video kèm nút thử lại.
 function StatusOverlay({ title, detail, onRetry }) {
   return (
     <div role="status" style={{ position: 'relative', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, color: '#E2E8F0', textAlign: 'center', padding: '0 24px', maxWidth: 480 }}>
@@ -350,6 +358,7 @@ function StatusOverlay({ title, detail, onRetry }) {
   )
 }
 
+// Tổng điểm rủi ro so với ngưỡng chú ý / cướp và số hành vi.
 function RiskSummary({ score, thresholds, behaviors }) {
   const normal = score < thresholds.attention
   const imageScore = behaviors.filter((b) => b.source === 'image').reduce((s, b) => s + (b.score || 0), 0)
@@ -380,6 +389,7 @@ function RiskSummary({ score, thresholds, behaviors }) {
   )
 }
 
+// Một ô số liệu trong bảng rủi ro.
 function RiskCell({ label, value, highlight }) {
   return (
     <div style={{ background: highlight ? 'var(--action-bg)' : 'var(--bg-page)', borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -389,6 +399,7 @@ function RiskCell({ label, value, highlight }) {
   )
 }
 
+// Nút thao tác có kiểu màu.
 function ActionButton({ children, onClick, disabled, variant }) {
   const styles = {
     default: { background: 'var(--action)', color: '#fff' },

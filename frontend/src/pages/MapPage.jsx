@@ -1,3 +1,7 @@
+/**
+ * Trang 'Bản đồ': vị trí các camera trên bản đồ, màu theo trạng thái (có cảnh báo / offline /
+ * bình thường), đổi màu ngay khi có cảnh báo mới hoặc camera đổi trạng thái (WebSocket).
+ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import maplibregl from 'maplibre-gl'
@@ -33,6 +37,7 @@ const DEFAULT_CENTER = [106.7, 10.78] // TP.HCM; chỉ dùng khi chưa có đi�
 const REFETCH_DEBOUNCE_MS = 600
 const WS_EVENTS = new Set(['new_alert', 'alert_updated', 'alert_acknowledged', 'camera_status'])
 
+// Trạng thái hiển thị của camera: alarm (có cảnh báo mở), offline hoặc ok.
 function cameraStatus(c) {
   if ((c.open_alerts ?? c.active_alerts ?? 0) > 0) return 'alarm'
   if (!c.is_online) return 'offline'
@@ -92,10 +97,12 @@ function buildMarkerEl(c, status) {
   return el
 }
 
+// Chấm màu trong chú thích.
 function Dot({ color, size = 10 }) {
   return <span style={{ width: size, height: size, borderRadius: 999, background: color, flex: '0 0 auto', display: 'inline-block' }} />
 }
 
+// Tải camera, vẽ bản đồ và nghe sự kiện thời gian thực.
 export default function MapPage() {
   const navigate = useNavigate()
   const navigateRef = useRef(navigate)

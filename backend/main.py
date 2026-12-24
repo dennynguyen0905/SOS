@@ -64,6 +64,10 @@ async def seed_admin() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """Chạy khi backend khởi động/tắt: tạo thư mục, tạo tài khoản admin mặc định,
+    gắn hook reset điểm, bật tác vụ nền (tự đóng cảnh báo, hạ camera offline),
+    nạp model và khởi động các camera; khi tắt thì dừng tất cả.
+    """
     for d in (config.snapshot_dir, config.hls_output_dir, config.video_dir):
         os.makedirs(d, exist_ok=True)
 
@@ -126,6 +130,7 @@ for r in (auth_api.router, users.router, stores.router, cameras.router,
 
 @app.get("/api/health", tags=["health"])
 async def health():
+    """Kiểm tra sức khoẻ hệ thống: camera nào đang chạy, AI có sẵn không, số người đang xem."""
     return {
         "status": "ok",
         "service": "SOSAlert",

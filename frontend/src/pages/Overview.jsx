@@ -1,3 +1,7 @@
+/**
+ * Trang 'Tổng quan': các chỉ số chính (camera online, cảnh báo hôm nay, đang mở), biểu đồ
+ * cảnh báo theo ngày và theo mức, lọc theo khu vực và khoảng thời gian; tự tải lại khi có cảnh báo mới.
+ */
 import { useEffect, useState, useCallback } from 'react'
 import { api, openAlertsSocket } from '../api'
 import { KpiCard, AlertBanner } from '../components/Common'
@@ -13,6 +17,7 @@ const RANGE_OPTIONS = [
   { value: '30d', label: '30 ngày qua' },
 ]
 
+// Tải số liệu /dashboard/overview và nghe WebSocket để làm mới.
 export default function Overview() {
   const [data, setData] = useState(null)
   const [areas, setAreas] = useState([])
@@ -131,14 +136,17 @@ export default function Overview() {
   )
 }
 
+// Dòng chữ khi không có dữ liệu.
 function EmptyNote({ text, padded }) {
   return <div style={{ padding: padded ? '24px 20px' : 0, color: 'var(--text-secondary)', fontSize: 13 }}>{text}</div>
 }
 
+// Khung 'đang tải'.
 function LoadingBox() {
   return <div style={{ padding: 40, color: 'var(--text-secondary)' }}>Đang tải…</div>
 }
 
+// Khung báo lỗi.
 function ErrorBox({ message }) {
   return <div style={{ padding: 40, color: 'var(--danger-text)' }}>Lỗi tải dữ liệu: {message}</div>
 }

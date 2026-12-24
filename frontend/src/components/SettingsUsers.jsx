@@ -1,3 +1,7 @@
+/**
+ * Thẻ 'Người dùng' trong trang Cài đặt (chỉ quản trị viên): xem, thêm, sửa vai trò,
+ * đặt lại mật khẩu, khoá và xoá tài khoản.
+ */
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { useAuth } from '../auth/AuthContext'
@@ -16,6 +20,7 @@ function explain(err) {
   return m
 }
 
+// Bảng người dùng + các nút thao tác.
 export default function SettingsUsers() {
   const { user: me } = useAuth()
   const isSuper = me?.role === 'super_admin'
@@ -145,6 +150,7 @@ export default function SettingsUsers() {
   )
 }
 
+// Form thêm/sửa người dùng (tên, email, vai trò, trạng thái).
 function UserFormDialog({ mode, user, self = false, roles, isSuper, onClose, onDone }) {
   const creating = mode === 'create'
   const [username, setUsername] = useState('')
@@ -238,6 +244,7 @@ function UserFormDialog({ mode, user, self = false, roles, isSuper, onClose, onD
   )
 }
 
+// Đặt mật khẩu mới cho một người dùng.
 function ResetPasswordDialog({ user, onClose, onDone }) {
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
@@ -282,6 +289,7 @@ function ResetPasswordDialog({ user, onClose, onDone }) {
   )
 }
 
+// Xác nhận xoá người dùng.
 function DeleteDialog({ user, onClose, onDone }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)

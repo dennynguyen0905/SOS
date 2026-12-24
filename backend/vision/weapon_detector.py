@@ -56,6 +56,10 @@ class WeaponDetector:
     """Detector vũ khí độc lập (model + predict riêng)."""
 
     def __init__(self, config):
+        """Đọc cấu hình mô hình vũ khí: loại (ultralytics/yolox), file trọng số, tên lớp,
+        ngưỡng conf/NMS, kích thước đầu vào, thiết bị (GPU/CPU), cách chia mảnh (tile)
+        và ngưỡng bước xác minh lại (verify).
+        """
         self.config = config
         self.model_type: str = getattr(config, "weapon_model_type", "yolox").lower()
         self.weights: str = getattr(config, "weapon_weights", "weapon_yolox_s.pth")
@@ -110,6 +114,9 @@ class WeaponDetector:
         self.loaded = True
 
     def _load_yolox(self):
+        """Nạp mô hình vũ khí dạng YOLOX: file .onnx (onnxruntime, GPU nếu có) hoặc .pth
+        (PyTorch, dựng mạng từ exp của YOLOX rồi nạp trọng số).
+        """
         import torch
         from yolox.exp import get_exp
 
@@ -157,6 +164,9 @@ class WeaponDetector:
         self._model = model
 
     def _load_ultralytics(self):
+        """Nạp mô hình Ultralytics YOLO (.pt), lấy tên lớp từ chính model và chạy thử
+        một ảnh đen (warm-up) để lần suy luận đầu không bị chậm.
+        """
         try:
             from ultralytics import YOLO
         except ImportError as e:
@@ -180,8 +190,13 @@ class WeaponDetector:
 
     def predict(self, frame: np.ndarray) -> list[dict]:
         """
-        Predict vũ khí trên 1 frame BGR.
-        Returns: [{"cls": str, "label": str, "conf": float, "bbox": (x1,y1,x2,y2), "is_weapon": bool}]
+        Phát hiện vũ khí trên 1 khung BGR, gồm 3 bước:
+          1. Chia mảnh (tiled inference): chạy trên cả khung + các mảnh 2×2 chồng nhau 20%
+             (camera 2880×1620 thu về 960 px thì súng/dao chỉ còn vài pixel, mảnh giúp vật nhỏ rõ hơn).
+          2. Đổi toạ độ từng mảnh về khung gốc rồi gộp bằng NMS theo lớp (_merge).
+          3. Xác minh lại (verify): cắt vùng quanh mỗi box vũ khí, chạy model lần nữa, chỉ giữ
+             box mà ảnh phóng to vẫn thấy vũ khí -> giảm báo nhầm chân ghế, chữ OSD...
+        Trả về: [{"cls", "label", "conf", "bbox": (x1,y1,x2,y2), "is_weapon"}]
         """
         if not self.loaded:
             return []
@@ -204,9 +219,9 @@ class WeaponDetector:
 
     def _verify_weapons(self, frame: np.ndarray, results: list[dict]) -> list[dict]:
         """
-        Crop ~3x the box (min 256px) from the full-res frame, run the model again and
-        keep a weapon only if the close-up still sees a weapon there (conf >= verify_conf).
-        The verified confidence replaces the first-pass one.
+        Bước xác minh: cắt vùng gấp ~3 lần box (tối thiểu 256 px) từ khung gốc độ phân giải cao,
+        chạy model lần nữa; chỉ giữ vũ khí nếu ảnh cận cảnh vẫn thấy vũ khí chồng lên box cũ
+        (IoU-theo-box ≥ 0,3, conf ≥ verify_conf). Độ tin cậy mới thay cho độ tin cậy lần đầu.
         """
         weapons = [r for r in results if r["is_weapon"]]
         if not weapons:
@@ -240,7 +255,8 @@ class WeaponDetector:
         return kept
 
     def _make_crops(self, frame: np.ndarray) -> list[tuple]:
-        """Full frame + overlapping grid tiles: [(image, x_offset, y_offset)]."""
+        """Tạo danh sách ảnh để suy luận: cả khung + các mảnh lưới (mặc định 2×2) chồng nhau
+        tile_overlap; mỗi phần tử là (ảnh, x_offset, y_offset). Khung nhỏ hơn tile_min_side thì không chia."""
         crops = [(frame, 0, 0)]
         h, w = frame.shape[:2]
         cols, rows = self.tile_grid
@@ -256,7 +272,8 @@ class WeaponDetector:
         return crops
 
     def _merge(self, results: list[dict]) -> list[dict]:
-        """Per-class NMS over full-frame + tile detections (tiles overlap)."""
+        """Gộp box của cả khung và các mảnh (các mảnh chồng nhau nên một vật có thể bị phát hiện
+        nhiều lần) bằng NMS theo từng lớp (torchvision batched_nms)."""
         if not results:
             return results
         import torch
@@ -270,6 +287,9 @@ class WeaponDetector:
         return [results[i] for i in keep]
 
     def _predict_yolox(self, frame: np.ndarray) -> list[dict]:
+        """Suy luận YOLOX trên một ảnh: tiền xử lý (resize giữ tỉ lệ + pad), chạy model,
+        giải mã lưới (ONNX), NMS, đổi toạ độ về khung gốc, gắn nhãn tiếng Việt.
+        """
         import torch
         from yolox.data.data_augment import preproc as yolox_preproc
         from yolox.utils import postprocess, demo_postprocess
@@ -323,7 +343,7 @@ class WeaponDetector:
         return results
 
     def _predict_ultralytics_batch(self, images: list[np.ndarray]) -> list[list[dict]]:
-        """One batched predict call for the full frame + all tiles."""
+        """Chạy Ultralytics một lần cho cả lô ảnh (cả khung + các mảnh) để tận dụng GPU, trả về box theo từng ảnh."""
         batch = self._ul_model.predict(
             images,
             conf=self.conf_thr,
@@ -352,6 +372,7 @@ class WeaponDetector:
         return out
 
     def describe(self) -> str:
+        """Mô tả ngắn cấu hình mô hình đang dùng (in ra log khi khởi động)."""
         tiles = f"tiles={self.tile_grid[0]}x{self.tile_grid[1]}+full" if self.tile_grid[0] * self.tile_grid[1] > 1 else "full-frame"
         if self.verify_conf > 0 and self.model_type == "ultralytics":
             tiles += f" | verify>={self.verify_conf:g}"

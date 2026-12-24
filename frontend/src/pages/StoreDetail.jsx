@@ -1,3 +1,7 @@
+/**
+ * Trang chi tiết cửa hàng: thông tin (sửa được nếu có quyền), bản đồ vị trí, lưới camera và
+ * các cảnh báo gần đây của cửa hàng.
+ */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
@@ -9,6 +13,7 @@ import StoreMap, { hasValidCoords } from '../components/StoreMap'
 
 const TABS = ['Camera', 'Cảnh báo', 'Thông tin']
 
+// Tải cửa hàng và 10 cảnh báo mới nhất.
 export default function StoreDetail() {
   const { id } = useParams()
   const [store, setStore] = useState(null)
@@ -206,6 +211,7 @@ function StoreInfo({ store, onSaved, startEditing }) {
   )
 }
 
+// Cột bên: cảnh báo đang mở của cửa hàng.
 function SidePanel({ store, openAlerts }) {
   return (
     <aside style={{ flex: '1 1 380px', maxWidth: 460, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 16 }}>

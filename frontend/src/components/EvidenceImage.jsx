@@ -22,6 +22,7 @@ export function evidenceBoxes(b) {
   return boxes
 }
 
+// Ô xám khi chưa có ảnh bằng chứng.
 function Placeholder({ title = 'Chưa có ảnh bằng chứng' }) {
   return (
     <div title={title} style={{
