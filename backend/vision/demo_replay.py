@@ -183,20 +183,58 @@ class ReplayCameraWorker(CameraWorker):
         await asyncio.sleep(0.1)
 
     async def _replay_step(self, step: dict, now: float):
-        frame = self._frame(step.get("frame"))
+        # Chỉ đưa lại phát hiện VŨ KHÍ (đúng thứ video hiển thị vẽ box); khung dùng làm
+        # bằng chứng là khung của chính video hiển thị tại thời điểm đó.
+        frame = self._frame(step.get("display_frame"))
         self._frame_count += 1
         self._last_raw_frame = frame
-        obj_dets = [_tuple_boxes(d) for d in step.get("obj_dets", [])]
+        self._current_step_idx = self._step_idx - 1
         weapon_dets = [_tuple_boxes(d) for d in step.get("weapon_dets", [])]
-        context = {
-            k: [_tuple_boxes(o) for o in v] if isinstance(v, list) else v
-            for k, v in (step.get("context") or {}).items()
-        }
         phone_boxes = [tuple(b) for b in step.get("phone_boxes", [])]
         was_active = self._session_active
-        await self._apply_detections(frame, obj_dets, context, weapon_dets, phone_boxes, None, [], now)
+        await self._apply_detections(frame, [], {}, weapon_dets, phone_boxes, None, [], now)
         if self._session_active and not was_active:
             self._last_session_at = now
+
+    # ── Ảnh: dùng nguyên khung video hiển thị, không vẽ thêm ─────────────────
+
+    def _draw_annotations(self, frame, detections, context, scale: float = 1.0, copy: bool = True):
+        return frame.copy() if copy else frame
+
+    @staticmethod
+    def _evidence_banner(ev: dict):
+        return ev["frame"].copy()
+
+    def evidence_info(self, behavior: str):
+        info = super().evidence_info(behavior)
+        if info:
+            # Khung đã có box vẽ sẵn → frontend không vẽ đè thêm box.
+            info["bbox"], info["actor_bbox"] = None, None
+        return info
+
+    async def _take_alert_snapshots(self, evidence: dict) -> list[str]:
+        """Ảnh cảnh báo = khung bằng chứng + các khung có vũ khí kế tiếp của video
+        hiển thị (cách nhau ≥ 0,8 s), đúng như người xem thấy trên luồng."""
+        paths, used = [], set()
+        for ev in evidence.values():
+            url = await self._save_snapshot(ev["frame"], f"evidence_{ev['behavior']}")
+            if url:
+                paths.append(url)
+        want = getattr(self.cfg, "snapshots_on_alert", 3)
+        i0 = min(max(getattr(self, "_current_step_idx", 0), 0), len(self._steps) - 1)
+        t_ev = t_last = self._steps[i0]["t"]
+        used.add(self._steps[i0].get("display_frame"))
+        for st in self._steps[i0 + 1:]:
+            if len(paths) >= want or st["t"] - t_ev > 6.0:
+                break
+            rel = st.get("display_frame")
+            if rel and rel not in used and st["t"] - t_last >= 0.8:
+                url = await self._save_snapshot(self._frame(rel), "frame")
+                if url:
+                    paths.append(url)
+                    used.add(rel)
+                    t_last = st["t"]
+        return paths
 
     async def _maybe_trigger_alert(self, alert_level, total_score, active_events, now):
         # Video ngắn lặp liên tục: giãn cảnh báo theo demo_alert_gap_s và chỉ ghi khi có người xem.

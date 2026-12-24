@@ -86,8 +86,24 @@ def scale_boxes(o, s: float):
     return o
 
 
-def analyse(m: ModelRegistry, cam: str, video: Path, out: Path, hz: float, max_w: int = 1280) -> dict:
+def preview_weapons(pm: dict, frame) -> list[dict]:
+    """Phát hiện vũ khí giống hệt cách video preview được vẽ: cả khung, không chia
+    tile, cùng imgsz/conf — để khung nào gây cảnh báo thì video hiển thị có box ở đó."""
+    from vision.weapon_detector import is_weapon_class, weapon_label_vi
+    r = pm["yolo"].predict(frame, imgsz=pm["imgsz"], conf=pm["conf"], half=True, verbose=False)[0]
+    out = []
+    for (x1, y1, x2, y2), c, k in zip(r.boxes.xyxy.tolist(), r.boxes.conf.tolist(), r.boxes.cls.tolist()):
+        name = r.names[int(k)]
+        if is_weapon_class(name):
+            out.append({"behavior": "weapon", "label": f"{weapon_label_vi(name)} [WeaponModel]",
+                        "confidence": round(float(c), 4), "bbox": (int(x1), int(y1), int(x2), int(y2))})
+    return out
+
+
+def analyse(m: ModelRegistry, cam: str, video: Path, display: Path, out: Path, hz: float,
+            max_w: int = 1280, preview_model: dict | None = None) -> dict:
     cap = cv2.VideoCapture(str(video))
+    dcap = cv2.VideoCapture(str(display))  # video hiển thị (đã vẽ bbox), cùng số frame với video gốc
     fps = cap.get(cv2.CAP_PROP_FPS) or 25
     n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     w, h = int(cap.get(3)), int(cap.get(4))
@@ -101,9 +117,13 @@ def analyse(m: ModelRegistry, cam: str, video: Path, out: Path, hz: float, max_w
         ok, frame = cap.read()
         if not ok:
             break
+        dok, dframe = dcap.read()
         if i % step == 0:
             obj_dets, context = m.run_yolox(frame)
-            weapon_dets, phone_boxes = m.run_weapon(frame)
+            if preview_model is not None:
+                weapon_dets, phone_boxes = preview_weapons(preview_model, frame), []
+            else:
+                weapon_dets, phone_boxes = m.run_weapon(frame)
             rel = None
             if s != 1.0:  # khung bằng chứng ≤ 1280px: thu nhỏ ảnh và toạ độ cùng tỉ lệ
                 frame = cv2.resize(frame, (sw, sh), interpolation=cv2.INTER_AREA)
@@ -112,12 +132,21 @@ def analyse(m: ModelRegistry, cam: str, video: Path, out: Path, hz: float, max_w
             if weapon_dets or obj_dets:
                 rel = f"frames/{cam}/f{i:06d}.jpg"
                 cv2.imwrite(str(out / rel), frame, [cv2.IMWRITE_JPEG_QUALITY, 88])
+            drel = None
+            if weapon_dets and dok:
+                # Ảnh cảnh báo lấy từ CHÍNH video hiển thị ở cùng frame (bbox đã vẽ sẵn trong video).
+                if dframe.shape[1] != sw:
+                    dframe = cv2.resize(dframe, (sw, sh), interpolation=cv2.INTER_AREA)
+                drel = f"frames/{cam}/d{i:06d}.jpg"
+                cv2.imwrite(str(out / drel), dframe, [cv2.IMWRITE_JPEG_QUALITY, 90])
             n_w += bool(weapon_dets)
-            steps.append(jsonable({"t": i / fps, "frame_idx": i, "frame": rel, "obj_dets": obj_dets,
+            steps.append(jsonable({"t": i / fps, "frame_idx": i, "frame": rel, "display_frame": drel,
+                                   "obj_dets": obj_dets,
                                    "context": context, "weapon_dets": weapon_dets,
                                    "phone_boxes": phone_boxes}))
         i += 1
     cap.release()
+    dcap.release()
     print(f"{cam}: {len(steps)} bước ({step} frame/bước), {n_w} bước có vũ khí, {time.time() - t0:.0f}s", flush=True)
     return {"duration": n / fps, "fps": fps, "frame_w": sw, "frame_h": sh, "source": video.name,
             "analysis_step_frames": step, "steps": steps}
@@ -131,16 +160,23 @@ async def main():
     ap.add_argument("--imgsz", type=int, default=960)
     ap.add_argument("--hz", type=float, default=5.0)
     ap.add_argument("--device", default="gpu")
+    ap.add_argument("--weapon-source", choices=["pipeline", "preview"], default="preview",
+                    help="preview: vũ khí lấy từ predict cả khung giống video preview (khớp box hiển thị)")
+    ap.add_argument("--preview-conf", type=float, default=0.25)
     a = ap.parse_args()
     out = Path(a.out)
     if not out.is_absolute():
         out = BACKEND_DIR / out
     out.mkdir(parents=True, exist_ok=True)
     m = await build_models(a.weights, a.imgsz, a.device)
+    pm = None
+    if a.weapon_source == "preview":
+        from ultralytics import YOLO
+        pm = {"yolo": YOLO(a.weights), "imgsz": a.imgsz, "conf": a.preview_conf}
     cfg_path = out / "replay.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {"tracks": {}}
     for cam, original, display in a.track:
-        tl = analyse(m, cam, Path(original), out, a.hz)
+        tl = analyse(m, cam, Path(original), Path(display), out, a.hz, preview_model=pm)
         tl.update({"weights": Path(a.weights).name, "imgsz": a.imgsz, "display": Path(display).name,
                    "built": time.strftime("%Y-%m-%d %H:%M:%S")})
         (out / f"{cam}.json").write_text(json.dumps(tl, ensure_ascii=False), encoding="utf-8")
