@@ -152,6 +152,60 @@ def analyse(m: ModelRegistry, cam: str, video: Path, display: Path, out: Path, h
             "analysis_step_frames": step, "steps": steps}
 
 
+def alert_clusters(pm: dict, cam: str, video: Path, display: Path, out: Path, tl: dict,
+                   gap_s: float = 3.0, pad_s: float = 1.5, spacing_s: float = 0.5, want: int = 3,
+                   pick_conf: float = 0.40) -> list[dict]:
+    """Ảnh cảnh báo chọn sẵn: chia các bước có vũ khí thành đoạn (cách nhau ≤ gap_s),
+    quét TỪNG khung trong mỗi đoạn (± pad_s), chọn `want` khung có vũ khí tin cậy cao
+    nhất (cách nhau ≥ spacing_s) và lưu khung tương ứng của video hiển thị."""
+    fps, sw, sh = tl["fps"], tl["frame_w"], tl["frame_h"]
+    hits = [st["t"] for st in tl["steps"] if st["weapon_dets"]]
+    groups = []
+    for t in hits:
+        if groups and t - groups[-1][1] <= gap_s:
+            groups[-1][1] = t
+        else:
+            groups.append([t, t])
+    cap, dcap = cv2.VideoCapture(str(video)), cv2.VideoCapture(str(display))
+    clusters = []
+    for t0, t1 in groups:
+        f0, f1 = max(0, int((t0 - pad_s) * fps)), int((t1 + pad_s) * fps)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, f0)
+        dcap.set(cv2.CAP_PROP_POS_FRAMES, f0)
+        cand = []
+        for i in range(f0, f1 + 1):
+            ok, frame = cap.read()
+            dok, dframe = dcap.read()
+            if not (ok and dok):
+                break
+            # ngưỡng chọn ảnh = ngưỡng vẽ box vũ khí trong video hiển thị (render_demo_video --conf 0.40)
+            dets = preview_weapons(dict(pm, conf=pick_conf), frame)
+            if dets:
+                cand.append((max(d["confidence"] for d in dets), i, dframe))
+        cand.sort(key=lambda c: -c[0])
+        picks = []
+        for conf, i, dframe in cand:
+            if all(abs(i - p[1]) >= spacing_s * fps for p in picks):
+                picks.append((conf, i, dframe))
+            if len(picks) >= want:
+                break
+        if not picks:
+            continue
+        picks = [picks[0]] + sorted(picks[1:], key=lambda p: p[1])
+        frames = []
+        for conf, i, dframe in picks:
+            if dframe.shape[1] != sw:
+                dframe = cv2.resize(dframe, (sw, sh), interpolation=cv2.INTER_AREA)
+            rel = f"frames/{cam}/a{i:06d}.jpg"
+            cv2.imwrite(str(out / rel), dframe, [cv2.IMWRITE_JPEG_QUALITY, 92])
+            frames.append({"frame": rel, "t": i / fps, "confidence": round(conf, 3)})
+        clusters.append({"t0": t0, "t1": t1, "frames": frames})
+    cap.release()
+    dcap.release()
+    print(f"{cam}: {len(clusters)} đoạn có vũ khí, ảnh/đoạn = {[len(c['frames']) for c in clusters]}", flush=True)
+    return clusters
+
+
 async def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="demo")
@@ -177,6 +231,8 @@ async def main():
     cfg = json.loads(cfg_path.read_text(encoding="utf-8")) if cfg_path.exists() else {"tracks": {}}
     for cam, original, display in a.track:
         tl = analyse(m, cam, Path(original), Path(display), out, a.hz, preview_model=pm)
+        if pm is not None:
+            tl["alert_clusters"] = alert_clusters(pm, cam, Path(original), Path(display), out, tl)
         tl.update({"weights": Path(a.weights).name, "imgsz": a.imgsz, "display": Path(display).name,
                    "built": time.strftime("%Y-%m-%d %H:%M:%S")})
         (out / f"{cam}.json").write_text(json.dumps(tl, ensure_ascii=False), encoding="utf-8")

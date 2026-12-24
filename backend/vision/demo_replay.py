@@ -88,8 +88,39 @@ class ReplayCameraWorker(CameraWorker):
         self._step_idx = 0
         self._last_session_at = -1e9
         self._blank: Optional[np.ndarray] = None
-        logger.info("🎬 Camera %s: chế độ phát lại demo (%s, %.1fs, %d bước)",
-                    self.camera_id, Path(self._video_path).name, self._duration, len(self._steps))
+        self._clusters = [
+            {"t0": c["t0"], "t1": c["t1"], "frames": [f["frame"] for f in c["frames"]]}
+            for c in tl.get("alert_clusters", [])
+        ] or self._build_clusters()
+        logger.info("🎬 Camera %s: chế độ phát lại demo (%s, %.1fs, %d bước, %d đoạn có vũ khí)",
+                    self.camera_id, Path(self._video_path).name, self._duration, len(self._steps),
+                    len(self._clusters))
+
+    def _build_clusters(self, gap_s: float = 3.0, spacing_s: float = 0.6) -> list[dict]:
+        """Chia các bước có vũ khí thành từng đoạn (cách nhau ≤ gap_s) và chọn sẵn
+        các khung phát hiện tốt nhất của mỗi đoạn làm ảnh cảnh báo: khung có độ tin
+        cậy cao nhất trước, rồi các khung tốt kế tiếp (cách nhau ≥ spacing_s)."""
+        want = int(getattr(self.cfg, "snapshots_on_alert", 3))
+        hits = [st for st in self._steps if st.get("display_frame") and st.get("weapon_dets")]
+        groups: list[list[dict]] = []
+        for st in hits:
+            if groups and st["t"] - groups[-1][-1]["t"] <= gap_s:
+                groups[-1].append(st)
+            else:
+                groups.append([st])
+        clusters = []
+        for g in groups:
+            ranked = sorted(g, key=lambda st: -max(d["confidence"] for d in st["weapon_dets"]))
+            picks: list[dict] = []
+            for st in ranked:
+                if all(abs(st["t"] - p["t"]) >= spacing_s for p in picks):
+                    picks.append(st)
+                if len(picks) >= want:
+                    break
+            best, rest = picks[0], sorted(picks[1:], key=lambda st: st["t"])
+            clusters.append({"t0": g[0]["t"], "t1": g[-1]["t"],
+                             "frames": [best["display_frame"]] + [st["display_frame"] for st in rest]})
+        return clusters
 
     # ── Vòng đời ──────────────────────────────────────────────────────────────
 
@@ -213,27 +244,23 @@ class ReplayCameraWorker(CameraWorker):
         return info
 
     async def _take_alert_snapshots(self, evidence: dict) -> list[str]:
-        """Ảnh cảnh báo = khung bằng chứng + các khung có vũ khí kế tiếp của video
-        hiển thị (cách nhau ≥ 0,8 s), đúng như người xem thấy trên luồng."""
-        paths, used = [], set()
-        for ev in evidence.values():
-            url = await self._save_snapshot(ev["frame"], f"evidence_{ev['behavior']}")
+        """Ảnh cảnh báo = các khung phát hiện vũ khí tốt nhất (chọn sẵn) của đoạn video
+        đang phát, lấy nguyên từ video hiển thị (box đã vẽ sẵn)."""
+        i0 = min(max(getattr(self, "_current_step_idx", 0), 0), len(self._steps) - 1)
+        t = self._steps[i0]["t"]
+        cl = next((c for c in self._clusters if c["t0"] - 0.01 <= t <= c["t1"] + 0.01), None)
+        if cl is None and self._clusters:
+            cl = min(self._clusters, key=lambda c: min(abs(c["t0"] - t), abs(c["t1"] - t)))
+        paths = []
+        for k, rel in enumerate(cl["frames"] if cl else []):
+            url = await self._save_snapshot(self._frame(rel), "evidence_weapon" if k == 0 else f"frame_{k}")
             if url:
                 paths.append(url)
-        want = getattr(self.cfg, "snapshots_on_alert", 3)
-        i0 = min(max(getattr(self, "_current_step_idx", 0), 0), len(self._steps) - 1)
-        t_ev = t_last = self._steps[i0]["t"]
-        used.add(self._steps[i0].get("display_frame"))
-        for st in self._steps[i0 + 1:]:
-            if len(paths) >= want or st["t"] - t_ev > 6.0:
-                break
-            rel = st.get("display_frame")
-            if rel and rel not in used and st["t"] - t_last >= 0.8:
-                url = await self._save_snapshot(self._frame(rel), "frame")
+        if not paths:  # dự phòng: khung bằng chứng hiện có
+            for ev in evidence.values():
+                url = await self._save_snapshot(ev["frame"], f"evidence_{ev['behavior']}")
                 if url:
                     paths.append(url)
-                    used.add(rel)
-                    t_last = st["t"]
         return paths
 
     async def _maybe_trigger_alert(self, alert_level, total_score, active_events, now):
