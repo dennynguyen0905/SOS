@@ -321,9 +321,16 @@ class CameraWorker:
             logger.error("Camera %s: lỗi YOLOX/weapon/pose (%s)", self.camera_id, e)
             obj_dets, context, weapon_dets, phone_boxes, landmarks = [], {}, [], [], None
 
-        pose_dets = self._run_pose(frame, landmarks) if landmarks is not None else []
-
         audio_dets = await self._poll_audio()
+        await self._apply_detections(frame, obj_dets, context, weapon_dets, phone_boxes, landmarks,
+                                     audio_dets, timestamp)
+
+    async def _apply_detections(self, frame: np.ndarray, obj_dets: list[dict], context: dict,
+                                weapon_dets: list[dict], phone_boxes: list, landmarks, audio_dets: list[dict],
+                                timestamp: float):
+        """Phần sau suy luận: lọc ngưỡng, xác nhận vũ khí, chấm điểm, bằng chứng, cảnh báo.
+        Tách riêng để chế độ phát lại demo (vision/demo_replay.py) dùng lại đúng logic này."""
+        pose_dets = self._run_pose(frame, landmarks) if landmarks is not None else []
 
         weapon_thr = getattr(self.cfg, "detection_confidence_weapon", 0.50)
         normal_thr = getattr(self.cfg, "detection_confidence_normal", 0.65)

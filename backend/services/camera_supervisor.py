@@ -32,12 +32,28 @@ class CameraSupervisor:
         self.vision_available = False
         self.vision_error: Optional[str] = None
         self._active_count = 0
+        self._replay_tracks: Optional[dict] = None  # camera_id -> track (chế độ demo)
 
     # ── Nạp phần AI ───────────────────────────────────────────────────────────
+
+    def _replay(self) -> dict:
+        if self._replay_tracks is None:
+            from vision.demo_replay import load_replay_tracks
+            self._replay_tracks = load_replay_tracks(config)
+            if self._replay_tracks:
+                logger.info("🎬 Chế độ phát lại demo: %s", ", ".join(sorted(self._replay_tracks)))
+        return self._replay_tracks
 
     async def _load_vision(self) -> bool:
         """Nạp model dùng chung. Trả về False nếu không nạp được (API vẫn chạy)."""
         if self._worker_cls is not None:
+            return True
+        if config.demo_replay and self._replay():
+            # Chế độ demo: không suy luận trực tiếp nên không nạp model;
+            # camera không có trong file replay chỉ phát video (models=None).
+            from vision.camera_worker import CameraWorker
+            self._worker_cls = CameraWorker
+            self.vision_available = True
             return True
         if not config.enable_vision:
             self.vision_error = "ENABLE_VISION=false"
@@ -118,7 +134,7 @@ class CameraSupervisor:
             return
         interval = camera.detection_interval_ms or self.effective_interval_ms()
         try:
-            worker = self._worker_cls(
+            kwargs = dict(
                 camera_id=camera.id,
                 camera_name=camera.name,
                 rtsp_url=camera.rtsp_url,
@@ -126,6 +142,12 @@ class CameraSupervisor:
                 cfg=config,
                 detection_interval_ms=interval,
             )
+            track = self._replay().get(camera.id) if config.demo_replay else None
+            if track is not None:
+                from vision.demo_replay import ReplayCameraWorker
+                worker = ReplayCameraWorker(**kwargs, track=track)
+            else:
+                worker = self._worker_cls(**kwargs)
             await worker.start()
         except Exception as e:
             logger.error("❌ Không dựng được luồng camera %s: %s", camera.id, e)
