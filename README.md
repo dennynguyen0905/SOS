@@ -12,6 +12,61 @@ service riêng.
 > `SOS-Monitor` (:8002) + Redis. Hai thư mục đó đã bị xoá; xem lại trong git
 > (commit `1bda906` và trước đó) nếu cần.
 
+## Ảnh demo web
+
+| Tổng quan | Xem trực tiếp camera |
+|---|---|
+| ![Tổng quan](docs/images/web_tong_quan.jpg) | ![Camera trực tiếp](docs/images/web_camera_truc_tiep.jpg) |
+| KPI, camera đang có báo động, cảnh báo mới nhất, bản đồ cửa hàng | Video HLS đã vẽ box người + khung xương pose, điểm rủi ro, hành vi phát hiện, nút xử lý |
+
+| Cảnh báo | Bản đồ |
+|---|---|
+| ![Cảnh báo](docs/images/web_canh_bao.jpg) | ![Bản đồ](docs/images/web_ban_do.jpg) |
+| Lọc cảnh báo, chi tiết kèm ảnh bằng chứng, Nhận xử lý / Xác nhận / Báo nhầm / Đã xử lý | Vị trí camera theo trạng thái (có cảnh báo / ngoại tuyến / bình thường) |
+
+Ảnh chụp ở chế độ phát lại demo (`DEMO_REPLAY=true`, xem mục *Chế độ phát lại demo*).
+
+## Dữ liệu và mô hình vũ khí
+
+Mô hình: YOLOv8m, ảnh 960 px, 3 lớp `gun`, `knife`, `blunt_object`. Mã và cấu hình huấn luyện ở `training/`.
+
+**Dữ liệu công khai** (`weapon-det-aug`, hợp nhất khoảng 30 bộ, chia theo nhóm để tránh rò rỉ):
+train 80.704 ảnh, val 5.939, test 5.006. Box train: gun 63.955, knife 16.171, blunt_object 10.168
+(knife và blunt_object được oversample ×3).
+
+**Dữ liệu tự thu thập** (quay trong phòng, chia theo đoạn 30 giây để train/val/test không trùng cảnh),
+gán nhãn bằng labelTool tự viết (có nhãn nháp từ mô hình, duyệt tay):
+
+| Tập | Ảnh | gun | knife | blunt_object | Ảnh âm tính |
+|---|---|---|---|---|---|
+| train | 417 | 145 | 75 | 109 | 207 |
+| val | 84 | 33 | 18 | 25 | 44 |
+| test | 102 | 26 | 15 | 11 | 64 |
+
+| Mẫu tự thu thập: súng | Mẫu tự thu thập: dao |
+|---|---|
+| ![gun](docs/images/data_tu_thu_thap_gun.jpg) | ![knife](docs/images/data_tu_thu_thap_knife.jpg) |
+
+**Augmentation offline** (tạo sẵn một lần cho tập train: phối cảnh/keystone, xoay, làm mờ, thiếu sáng, nhiễu, JPEG):
+
+![Augmentation offline](docs/images/data_aug_offline.jpg)
+
+**Augmentation online** (Ultralytics, ngẫu nhiên mỗi lần nạp ảnh: HSV, lật, scale, mosaic):
+
+![Augmentation online](docs/images/data_aug_online.jpg)
+
+**Quá trình huấn luyện** (E1: YOLOv8m từ COCO, 100 epoch, 3 GPU):
+
+![E1 hội tụ](docs/images/E1_hoi_tu.jpg)
+
+**Kết quả định tính** trên ảnh test tự thu thập (E2, mô hình đang chạy trên web; khung xanh lá là nhãn đúng, khung đỏ là dự đoán):
+
+![Kết quả định tính](docs/images/ket_qua_dinh_tinh_E2.jpg)
+
+Kết quả định lượng: E1 trên test công khai đạt mAP50 0,724 (gun 0,919, knife 0,749, blunt 0,505).
+Trên test tự thu thập (102 ảnh, chia tile như trên web), E2 đạt mAP50 0,705 và E3 đạt 0,704
+(E3 tính theo checkpoint epoch 9). Chi tiết từng lần train R2–R6 xem `training/README.md`.
+
 ## Cấu trúc thư mục
 
 ```
